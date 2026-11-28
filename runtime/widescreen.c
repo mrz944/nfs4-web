@@ -20,8 +20,8 @@ static int ws_logging(void) {
  * intro and other full-screen cameras: all made from the screen's record 0x853a10, w x h) gets
  * the focal length of a 4:3 screen of the same height, f * (h * 4/3) / w, when the screen is
  * wider than 4:3: the same vertical view as at 4:3, more at the sides. With Options > Graphics >
- * Wide Screen (0x7c3d5c; not in split screen, 0x7c4bec) the view is a 2:1 band of width w
- * (f_005197D0), so the reference is 2:1: up to 2:1 the band is the very picture it is at 4:3.
+ * Wide Screen (0x7c3d5c; not in split screen, 0x7c4bec) in a 4:3 mode the view is a 2:1 band of
+ * width w (f_005197D0), so the reference is 2:1. In a wider mode Wide Screen is off (below).
  * 4:3 screens, and views of their own size (the mirror, the front end's), keep the original. */
 #define VIEW_MAIN   0x853a10u      /* {x, y, w, h, clip x, y, w, h}: w, h = the screen */
 #define WIDE_SCREEN 0x7c3d5cu
@@ -29,6 +29,7 @@ static int ws_logging(void) {
 #define FOCAL_X     0x5b0950u
 #define FOCAL_Y     0x5b0954u
 static float ws_last_scale = 1;    /* the last view's Hor+ factor (camera_view's zoom uses it) */
+static int wide_mode(CPU *c);      /* the screen mode is wider than 4:3: Wide Screen is off */
 
 void hook_view_setup(CPU *c) {
     uint32_t a[8];
@@ -48,7 +49,7 @@ void hook_view_setup(CPU *c) {
     f_00453F10_orig(c);
     ws_last_scale = 1;
     if (w == (float)(int32_t)RD32(VIEW_MAIN + 8) && h == (float)(int32_t)RD32(VIEW_MAIN + 12) && h > 0) {
-        float ref = RD32(WIDE_SCREEN) && RD32(SPLIT) != 1 ? 2.0f : 4.0f / 3.0f, s = ref * h / w;
+        float ref = RD32(WIDE_SCREEN) && RD32(SPLIT) != 1 && !wide_mode(c) ? 2.0f : 4.0f / 3.0f, s = ref * h / w;
         if (s < 1) {
             ws_last_scale = s;
             WRF32(FOCAL_X, RDF32(FOCAL_X) * s); WRF32(FOCAL_Y, RDF32(FOCAL_Y) * s);
@@ -155,6 +156,40 @@ void hook_mode_lookup(CPU *c) {
     c->r[EAX] = pick;
     c->r[ESP] += 4;
 }
+
+/* ---- Wide Screen in wide modes (P7) ----
+ * Options > Graphics > Wide Screen (0x7c3d5c, on by default) letterboxes the race to a 2:1 band
+ * and adds 15 degrees to the fov. In a mode wider than 4:3 the screen is wide already: there
+ * the option counts as off, so the picture fills it. The functions that read it run with it
+ * cleared, and set back after, so config.dat and Options keep the player's choice:
+ *   0x519890 the screen's view records from the mode (band or full), 0x5197d0 the main view's
+ *   band (with the camera's height, 0x853b5c), 0x519bc0 the bars' clearing, 0x519c50 the
+ *   views moved by a shake offset, 0x539e10 the camera's fov.
+ * The mode is the screen's record [0x5bef98] (what 0x519890 sizes the views from). */
+#define SCREEN_MODE 0x5bef98u
+static int wide_mode(CPU *c) {
+    static uint32_t rec = ~0u; static int wide;
+    uint32_t r = RD32(SCREEN_MODE);
+    if (!RD32(MODE_INFO_FN)) return 0;               /* no driver yet */
+    if (r != rec) {
+        uint32_t info = mode_info(c), n = RD32(info + 0x3c), w = 640, h = 480;
+        if (r >= 1 && r <= n) { w = RD32(RD32(info + 0x40) + 40 * r); h = RD32(RD32(info + 0x40) + 40 * r + 4); }
+        rec = r; wide = w * 3 > h * 4;
+    }
+    return wide;
+}
+static void wide_screen_off(CPU *c, void (*fn)(CPU *)) {
+    uint32_t on = RD32(WIDE_SCREEN);
+    if (!on || !wide_mode(c)) { fn(c); return; }
+    WR32(WIDE_SCREEN, 0);
+    fn(c);
+    WR32(WIDE_SCREEN, on);
+}
+void hook_band_view(CPU *c)   { wide_screen_off(c, f_005197D0_orig); }
+void hook_band_screen(CPU *c) { wide_screen_off(c, f_00519890_orig); }
+void hook_band_clear(CPU *c)  { wide_screen_off(c, f_00519BC0_orig); }
+void hook_band_shake(CPU *c)  { wide_screen_off(c, f_00519C50_orig); }
+void hook_view_fov(CPU *c)    { wide_screen_off(c, f_00539E10_orig); }
 
 /* ---- HUD (P5) ----
  * The HUD's elements (16, in 5 layouts: Options > Heads Up Display, 0x7c3d6c) have rects given

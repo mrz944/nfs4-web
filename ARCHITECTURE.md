@@ -60,14 +60,19 @@ every start, since config.dat keeps it (22 players by 2026-11-24, from the first
 
 Options › Graphics › **Wide Screen** (`0x7c3d5c`, on by default) is a letterbox: the main view
 keeps its 4:3 projection (centre moved up h/12, half-angle 52° instead of 45°) and is clipped to
-a centred 2:1 band (`f_005197D0`), the HUD drawn on the black bars.
+a centred 2:1 band (`f_005197D0`), the HUD drawn on the black bars. In a mode wider than 4:3 it
+counts as off (`runtime/widescreen.c`, hooks `band_*` and `view_fov`): the functions that read it
+(`0x519890` the screen's view records, `0x5197d0` the band, `0x519bc0` the bars' clearing,
+`0x519c50` the shake offset, `0x539e10` the fov) run with it cleared and set back after, so
+config.dat and Options keep the player's choice for 4:3 modes. "Wider than 4:3" is the screen
+record `[0x5bef98]`'s size, the mode `0x519890` sizes the views from.
 
 **Hor+** (`runtime/widescreen.c`, hooks `view_setup` and `camera_view`). The view setup
 (`0x453F10`) takes the focal length from the width, `(w/2) / tan(fov)` with fov the half-angle
 across the width: a wider screen kept the horizontal view (Vert−). A view whose projection is the
 whole screen (the main record `0x853a10`'s w × h: main view, split-screen halves, intro and other
-full-screen cameras) now gets `f · min(1, ref · h / w)`, ref = 4/3, or 2 with Wide Screen on
-(its band is 2:1 at any aspect, so up to 2:1 it is the same picture as at 4:3). Views of other
+full-screen cameras) now gets `f · min(1, ref · h / w)`, ref = 4/3, or 2 with Wide Screen's
+band (a 4:3 mode only). Views of other
 sizes (the mirror, `0x853a70`: the HUD's mirror rect × h/4) are left alone. Cameras with a zoom
 (`[camera + 0x54]`, after the setup: x focal = w/2 · zoom, y = h/2 · zoom · 1.348) get the same
 factor on x. Everything else reads the focal lengths `0x5b0950`/`0x5b0954` (projection,
@@ -128,6 +133,7 @@ can't meet a stale `gen/`. Production needs the same re-lift after a merge.
 | `hud_rect` | `0x4CEED0` | an element's rect, at the start of its draw: on the strip, and the renderer's shift for what follows |
 | `hud_text`, `text_flush` | `0x52F670`, `0x52F810` | HUD text: the element's shift into x at layout; drawn unshifted |
 | `hud_fonts` | `0x4CE5E0` | the HUD's font sizes, scaled to the strip |
+| `band_view`, `band_screen`, `band_clear`, `band_shake`, `view_fov` | `0x5197D0`, `0x519890`, `0x519BC0`, `0x519C50`, `0x539E10` | Wide Screen's readers: run with it off in a mode wider than 4:3 |
 | `mode_list` (`runtime/widescreen.c`) | `0x51A390` | the screen modes for Options › Graphics: all aspects, wide widths saved as `w \| h << 16` |
 | `mode_lookup` (`runtime/widescreen.c`) | `0x51A530` | saved width and depth → mode record: exact size, same aspect, then 4:3 |
 

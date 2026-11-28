@@ -13,3 +13,8 @@
 52f810 text_flush     # widescreen.c: draws the laid-out strings
 4d09b0 hud_lights     # widescreen.c: the start lights, at 640x480 positions times the HUD scales
 4ce5e0 hud_fonts      # widescreen.c: the HUD's font sizes from the screen width
+5197d0 band_view      # widescreen.c: Wide Screen's 2:1 band for the main view
+519890 band_screen    # widescreen.c: the screen's view records from the mode, with Wide Screen's band
+519bc0 band_clear     # widescreen.c: clears the bars around Wide Screen's band
+519c50 band_shake     # widescreen.c: moves the views by a shake offset, in or out of the band
+539e10 view_fov       # widescreen.c: the camera's fov (View Angle; +15 with Wide Screen)
