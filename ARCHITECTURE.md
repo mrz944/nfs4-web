@@ -177,6 +177,13 @@ game thread normal (0). Loading is paced by that service: one ~8 KB read per 7.8
 Before this scheduling, the loader and timer threads each waited a full 4 ms slice behind the
 game thread at every critical section, which stretched a menu screen change to 2–3 s.
 
+The race loop (`0x51c6d0`) runs input, AI and network at 32 Hz (`0x81a9b8`) and steps the game
+at 64 Hz (`0x853b30`/`0x853b34`), drawing once after the steps of each pass and not at all when
+no step was due: hence the 64 fps cap. The draw reads no time between steps (no interpolation),
+so a frame changes only with a step; lap times count steps (1/64 s). In the browser the game
+waits for the screen (`gpu_publish`), so a 60 Hz screen gets 60 frames, 4 a second two steps
+apart. Details: docs/widescreen-plan.md, P8.
+
 The front end also has deliberate waits that draw nothing: the title screen waits 3 s for a key
 (`0x4c2788`: 384 ticks), and a loop like it runs before a race.
 
