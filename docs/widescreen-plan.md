@@ -32,7 +32,7 @@ A player with an old config.dat keeps their 4:3 mode; nothing changes until they
 | P4 | Culling, clipping, effects at the new edges | ☑ 2026-11-28 (nothing to change) |
 | P5 | HUD and 2D overlays | ☑ 2026-11-28 |
 | P6 | Mirror, split screen, replays, pause and race-end screens | ☑ 2026-11-28 (replay zoom cameras: need a real replay) |
-| P7 | Page, defaults, settings migration | ☐ |
+| P7 | Page, defaults, settings migration | ◐ 2026-11-28 (native done; staging test by the user) |
 | P8 | Frame rate and pacing (Vulkan Thrash) | ☐ |
 | P9 | Mods analysis and the features worth taking (HS Tweaks) | ☐ (needs the downloads) |
 | P10 | Positional Updates 8 → 32 Hz (optional) | ☐ |
@@ -351,7 +351,40 @@ triangles are HUD. **Done when**: HUD looks right at 16:9 and 16:10 and unchange
 - If a wide mode turns out to break something we can't fix (a screen, a mode), leave that mode
   out instead of shipping a broken one.
 
-**Done when**: staging tested by the user on desktop and phone. **Findings**:
+**Done when**: staging tested by the user on desktop and phone. **Findings** (2026-11-28):
+
+- User's decisions: a new player starts at **1280x720** when the screen is wider than 4:3 and
+  has room for it, else 640x480; **Wide Screen counts as off in modes wider than 4:3** (the
+  picture fills 16:9 and 16:10; the option still letterboxes 4:3 modes).
+- The page needed no code change: `gpu.c` letterboxes, and `main.js` maps the mouse, by the
+  frame's own size (menus are a 640x480 Glide window, races the mode's). Ultrawide and phone
+  screens (about 19.5:9) get the 16:9 picture pillarboxed. Only the start page's Resolutions
+  setting changed: its labels named 4:3 sizes (960×720 no longer exists); the values (the
+  `RT_SCREEN` limit) stay, so saved settings keep working.
+- New players: there was no "biggest mode that fits" (an NFS3 comment in glide.c): without a
+  usable config.dat the game takes its defaults (`0x4c1ae0`, from the loader `0x4c2030`, which
+  also sets `0x741d70`), and while `0x741d70` is set `0x4c2440` (default detail; run at start-up
+  via `0x4f7cba`) looks up 640 (or 320) and saves that width through `0x4878f0`. Hooks
+  `cfg_defaults` (width = 1280x720 when RT_SCREEN allows) and `detail_defaults` (puts it back if
+  it was still that). Natively (no RT_SCREEN) nothing changes. At 1080 lines 1280x720 is
+  cheaper than 640x480, which the renderer draws at scale 2 (1280x960).
+- Options showed the list index (`0x7c3d20`), not the saved width: the race start syncs them
+  (`0x4878f0`), Options didn't. The Graphics screen (`0x487a00`) and Done (`0x487a50`) both
+  rebuild the list (`0x487810`), and Done takes the entry at the index as the pick, so the hook
+  `mode_list_build` syncs only on the opening's rebuild (return address `0x487a11`). This also
+  fixes the index pointing at another mode after RT_SCREEN changed the list.
+- Wide Screen (`0x7c3d5c`) is read by `0x519890` (view records from the mode, band or full),
+  `0x5197d0` (band), `0x519bc0` (bars' clearing), `0x519c50` (shake offset), `0x539e10` (fov
+  +15°), plus the Options toggle (`0x496463`) and the config defaults (`0x4c25cb`). The five
+  readers run with it cleared when the screen record `[0x5bef98]` is wider than 4:3 (hooks
+  `band_*`, `view_fov`); `view_setup` takes ref 4/3 there.
+- Checked natively: 1280x720 with Wide Screen on = the same picture as off (no bars, fov 45;
+  `build/baseline/p7-widescreen-on-1280x720.png`), 1280x960 keeps the 2:1 band; new player
+  with RT_SCREEN=1920x1080 → race at 1280x720, Options › Graphics shows "1280 x 720 x 16",
+  Done + Exit saves `0x2d00500` (index 3) with Wide Screen still on; RT_SCREEN=1024x768 and
+  native → 640x480; picking 1280 x 720 in Options from 640x480 still saves it.
+- To check on staging (user): desktop 16:9 and an ultrawide window, a phone in landscape; a new
+  player (other browser profile, or no config.dat) starts races at 1280x720.
 
 ## P8: frame rate and pacing
 
