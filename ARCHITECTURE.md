@@ -142,6 +142,7 @@ can't meet a stale `gen/`. Production needs the same re-lift after a merge.
 | `band_view`, `band_screen`, `band_clear`, `band_shake`, `view_fov` | `0x5197D0`, `0x519890`, `0x519BC0`, `0x519C50`, `0x539E10` | Wide Screen's readers: run with it off in a mode wider than 4:3 |
 | `mode_list_build` | `0x487810` | the Options mode list rebuilt: when Graphics opens (back at `0x487a11`), its index (`0x7c3d20`) follows the saved width |
 | `cfg_defaults`, `detail_defaults` | `0x4C1AE0`, `0x4C2440` | the default settings (no usable config.dat) and the first race's default mode: 1280x720 for a new player whose screen (`RT_SCREEN`) is wider than 4:3 and has room |
+| `pos_send` (`runtime/netrate.c`) | `0x523B60` | Positional Updates (message `0x0e`), sent on every 8th 64 Hz step; `RT_POS_HZ` sends on every 4th or 2nd |
 | `mode_list` (`runtime/widescreen.c`) | `0x51A390` | the screen modes for Options › Graphics: all aspects, wide widths saved as `w \| h << 16` |
 | `mode_lookup` (`runtime/widescreen.c`) | `0x51A530` | saved width and depth → mode record: exact size, same aspect, then 4:3 |
 

@@ -183,6 +183,7 @@ How it all fits together: [ARCHITECTURE.md](ARCHITECTURE.md). Public hosting: [d
 | `RT_CURSOR_ADDR=689510` | scripted `CLICK@x;y` move from the game's real cursor (NFS4 moves it to the focused button itself) |
 | `RT_DUMP_H=H` | headless frame dumps H pixels high, width from the frame's aspect (default 480; `0`: the frame's own size) |
 | `RT_WS_LOG=1` | log the widescreen hooks' arguments (`runtime/widescreen.c`, each distinct call once) |
+| `RT_POS_HZ=16\|32` | Positional Updates sent 16 or 32 times a second instead of 8 (`runtime/netrate.c`) |
 | `RT_INPUT=…,MEMDUMP` | dump the exe's data/bss to `build/mem_<t>.bin` (reverse-engineering aid) |
 | `RT_INPUT=…,POKE@addr=value` | set a guest dword (hex), e.g. a game setting |
 | `RT_MULTICORE=1` | turn off single-core mode |

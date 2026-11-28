@@ -35,7 +35,7 @@ A player with an old config.dat keeps their 4:3 mode; nothing changes until they
 | P7 | Page, defaults, settings migration | ◐ 2026-11-28 (native done; staging test by the user) |
 | P8 | Frame rate and pacing (Vulkan Thrash) | ☑ 2026-11-28 (nothing to change; Thrash's own change: P9) |
 | P9 | Mods analysis and the features worth taking (HS Tweaks) | ☐ (needs the downloads) |
-| P10 | Positional Updates 8 → 32 Hz (optional) | ☐ |
+| P10 | Positional Updates 8 → 32 Hz (optional) | ◐ 2026-11-28 (measured; the default is the user's call) |
 | P11 | Docs, changelog, staging test, merge | ☐ |
 
 ## How changes go into the game (the design rule)
@@ -477,7 +477,36 @@ Controller Updates already send 32/s.
 - Measure the gain: car positions of the remote player, smoother at 150 ms delay
   (`RT_NET_DELAY=75` both sides).
 
-**Done when**: measured and decided with the user. **Findings**:
+**Done when**: measured and decided with the user. **Findings** (2026-11-28, native, two
+instances through a private relay, `RT_NET_DELAY=75` on both: 150 ms round trip, autopilot):
+
+- **The sender**: `0x523b60`, called by the race loop once per 64 Hz step with the step number,
+  sends message `0x0e` {type, player, step, the car's state in 33 bytes (`0x524cb0`: position
+  floats at car +0x08, orientation +0x34, motion +0x14/+0x58)}, the host adding the AI cars (33
+  bytes each: 244 bytes with 6 of them), when `(step & 7) == 7`: 8 a second. A car in state 3
+  (`+0x2ac`) on a client: `(step & 31) == 31`. The receiver (`0x4f68b0`; the network car's
+  control `0x418020` → `0x5241c0`) extrapolates from each packet's own step, so the spacing is
+  free. Hook `pos_send` (`runtime/netrate.c`): `RT_POS_HZ=16|32` also sends on the steps in
+  between (the original run with the step it reads made `(step & ~31) | 7`; the stamp is the
+  real step). Default 8: no change until decided.
+- **The comms layer is reliable**: a message the other side hasn't acked (acks ride on its
+  packets) is sent again 250 ms later. At 8 Hz with 150 ms round trip every position went out
+  twice (16 packets/s, 3.9 KB/s from the host); at 32 Hz the acks come back in time: 32
+  packets/s, 7.8 KB/s from the host, 1.5 KB/s from a client. So 32 Hz costs 2× the bytes, not 4×.
+  The relay limits only JSON messages, not packets.
+- **Accuracy** (distance between a car on its own machine and on the other, same step, 85–125 s):
+
+  | rate | host's car on the client: median / p90 / max | client's car on the host | step-to-step wobble (client's car, median / p99) |
+  |---|---|---|---|
+  | 8 Hz | 1.36 / 3.16 / 5.26 | 0.83 / 1.62 / 3.40 | 0.019 / 0.124 |
+  | 32 Hz | 1.28 / 2.48 / 4.19 | 0.55 / 0.97 / 1.45 | 0.009 / 0.106 |
+  | host 32, client 8 | 1.13 / 2.78 / 3.99 | 0.85 / 1.63 / 2.89 | 0.019 / 0.129 |
+
+  The worst cases drop by 20–60% and the wobble halves; the rest is the latency itself. The AI
+  drives both cars here (smooth lines); human driving changes direction more, where a fresher
+  position should matter more.
+- **Compatibility**: the mixed race ran to the end on both sides with 0 drops; each direction
+  simply follows its sender's rate. No build check needed.
 
 ## P11: release
 
