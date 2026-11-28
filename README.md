@@ -35,7 +35,9 @@ It's the same approach as [NFS3 Web](https://github.com/mrz944/nfs3-web); most o
 (lifter, Glide → WebGL 2 renderer, lobby and relay) is shared.
 
 - 🏎️ **The real game.** The original code runs, recompiled, not reimplemented or re-tuned.
-- 🎮 **Voodoo2 on your GPU.** The game's Glide 3 path is drawn with WebGL 2, in sharp 4:3 modes up to 2880x2160.
+- 🎮 **Voodoo2 on your GPU.** The game's Glide 3 path is drawn with WebGL 2, in sharp modes up to 3840x2160.
+- 🖥️ **Real widescreen.** 16:9 and 16:10 races see more at the sides (Hor+), the HUD keeps its
+  shape at the screen's edges.
 - 🌐 **Online in the browser.** Up to 8 racers per room, direct browser-to-browser links (WebRTC)
   with a relay fallback, a room browser, passwords and invite links.
 - 🏁 **Lap records with replays.** Every racer's best lap per track, under a name that's theirs
@@ -104,14 +106,29 @@ shared AI, with 0 drops.
 
 ## Graphics modes
 
-NFS4 lists only exact 4:3 modes (`nfs4.exe` 0x51a4a5 checks `w * 3 == h * 4`) and renders in 4:3, so
-real 16:9 would need a field-of-view rework of the game. Instead the driver's 16 mode records
-(rewritten when `voodoo2a.dll` loads, `glide_patch_driver`) carry sharp 4:3 modes up to
-**2880x2160**; the page pillarboxes them. With a Voodoo driver the game fixes its video memory
-budget at 8 MB (only modes up to 1600x1200 fit); the runtime raises it to the renderer's 32 MB.
-The page passes the screen size (`RT_SCREEN`), so only modes that fit the screen are offered.
-Pick one in **Options → Graphics → Screen Size**: the menus stay 640x480, races use the chosen
-mode. Tested natively: a race at 1792x1344 runs at the game's 64 fps cap.
+Races run in **4:3, 16:9 or 16:10** modes, from 640x480 up to 3840x2160; the menus stay 640x480
+(pillarboxed). Pick one in **Options → Graphics → Screen Size**. The page passes the screen size
+(`RT_SCREEN`), so only modes that fit the screen are offered; a new player on a widescreen display
+starts at 1280x720, otherwise at 640x480. The game itself knew only 4:3, so the changes are hooks:
+lifted functions replaced by our C (`runtime/hooks.txt`, ARCHITECTURE.md "Hooks"), with the
+player's own `nfs4.exe` untouched:
+
+- **Modes** (`runtime/widescreen.c`): the driver's 16 mode records carry 4:3 (640x480 … 2880x2160),
+  16:9 (1280x720 … 3840x2160) and 16:10 (1440x900 … 2560x1600) sizes. The game listed and looked
+  up exact 4:3 modes and saved only the width; config.dat now keeps the height too
+  (`w | h << 16`), and an old config.dat keeps its 4:3 mode.
+- **Hor+**: the same vertical view as 4:3 and more at the sides, for the race, split screen,
+  replays' TV cameras and their zoom.
+- **HUD**: laid out on a 4:3 strip of the screen's height, each element moved to its edge (left,
+  right or centred), text and fonts at their 4:3 size. The pause menu and race-end screens
+  stay stretched across the screen.
+- **Wide Screen** (Options → Graphics) letterboxes 4:3 modes to 2:1 as before; in a wider mode
+  it counts as off.
+
+With a Voodoo driver the game fixes its video memory budget at 8 MB (only modes up to 1600x1200
+fit); the runtime raises it to the renderer's 32 MB. Races run at the game's 64 fps cap: it
+steps the game 64 times a second and draws after each step (ARCHITECTURE.md), so on a 60 Hz
+screen 4 frames a second move two steps.
 
 Also from NFS3 Web: full frame rate on Windows (timers woken from the audio thread instead of
 1 ms sleeps that Windows browsers round up to 15.6 ms), and Exit Game returns to the start page.
@@ -123,7 +140,7 @@ Also from NFS3 Web: full frame rate on Windows (timers woken from the audio thre
 - ✅ Online: IPX discovery, host/join, multiplayer lobby, two-player race (verified natively)
 - ✅ Smooth menus in the browser: priority scheduling and cached folder listings
 - 🚧 Early beta: Hot Pursuit, High Stakes and Career modes not yet played through; sound only checked natively
-- 🚧 No 16:9 yet (4:3, pillarboxed)
+- ✅ Widescreen races (16:9, 16:10) with the HUD at the screen's edges
 
 ## Screenshots
 
