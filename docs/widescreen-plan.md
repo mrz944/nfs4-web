@@ -33,7 +33,7 @@ A player with an old config.dat keeps their 4:3 mode; nothing changes until they
 | P5 | HUD and 2D overlays | ☑ 2026-11-28 |
 | P6 | Mirror, split screen, replays, pause and race-end screens | ☑ 2026-11-28 (replay zoom cameras: need a real replay) |
 | P7 | Page, defaults, settings migration | ◐ 2026-11-28 (native done; staging test by the user) |
-| P8 | Frame rate and pacing (Vulkan Thrash) | ☐ |
+| P8 | Frame rate and pacing (Vulkan Thrash) | ☑ 2026-11-28 (nothing to change; Thrash's own change: P9) |
 | P9 | Mods analysis and the features worth taking (HS Tweaks) | ☐ (needs the downloads) |
 | P10 | Positional Updates 8 → 32 Hz (optional) | ☐ |
 | P11 | Docs, changelog, staging test, merge | ☐ |
@@ -400,7 +400,35 @@ The Vulkan Thrash driver's "uncapped fps" claim. NFS4 runs its timer at 128 Hz a
   presented on a steady cadence, no 64-on-60 judder). Measure with the page's frame stats.
 
 Any change here must leave the race clock and lap times exactly as they are (lap records!).
-**Done when**: findings written; pacing fixed if it was off. **Findings**:
+**Done when**: findings written; pacing fixed if it was off. **Findings** (2026-11-28): no code
+change; the pacing is as even as a 64 Hz game allows.
+
+- **The race loop** (`0x51c6d0`, called from `0x4f78f7`; counters measured over 5 s of a race):
+  an outer loop at **32 Hz** (tick counter `0x81a9b8` = `0x6813b4`, done `0x853b68`; at most 16
+  behind, then it skips ahead) runs input, AI and network (32 packets/s online); an inner loop
+  steps the game at **64 Hz** (`0x853b30` = 2 × `0x5bf268`, +1 when the 64 Hz service counter
+  `0x6813b0` has moved further; done `0x853b34`) and then draws (`0x5113e0` → `grBufferSwap`).
+  With no step due it sets `0x853b7c` and skips the draw: that is the 64 fps cap. The 128 Hz
+  service tick (`0x459e10`: `0x6813ac` 128, `0x6813b0` 64, `0x6813b4` 32 Hz) drives all of it.
+- **Fixed-step**: the draw reads no sub-step time (`0x6813ac`/`0x6813bc` are read only by the
+  service and the front end), so a frame changes only when a step ran. Uncapping the draw
+  (what "uncapped fps" can mean here) would repeat identical pictures.
+- **Interpolation** (out of scope, as planned): Glide gets projected screen vertices, so the
+  renderer can't blend frames; it would have to be the game's state: car records (`0x661a88`,
+  0xad4 bytes each: position, orientation, wheels), cameras (`0x661950`/`0x661958`), cops,
+  traffic, particles, then a draw per display refresh at the blended state and the real state
+  put back before the next step, keeping the draw free of side effects (sounds, HUD timers).
+  Weeks of work with a real risk to replays and online sync.
+- **In the browser** (staging client log, a 60 Hz Mac): the game makes 60 frames a second, not
+  64, and waits ~80% of the time for the screen (`gpu_publish` blocks until the last frame is
+  shown); the clock still runs at 64 Hz, so 4 frames a second carry two steps. Lap times are
+  unaffected (steps count, not frames). On 120 Hz a frame shows for two refreshes and every
+  eighth for one (64 into 120); on 144 Hz two, two, two, three. Each is the least uneven split
+  of 64 into that refresh rate; running the clock at the display's rate would change the
+  game's speed and so the lap times (not allowed). The perf log's `hz` (10th percentile of the
+  frame intervals) reads 63–64 on that 60 Hz screen: it overestimates with jittery intervals.
+- The Vulkan Thrash driver's own frame-rate change can be checked against this once its
+  download is in `build/mods` (P9).
 
 ## P9: the mods
 
