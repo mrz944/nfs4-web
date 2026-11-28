@@ -394,7 +394,8 @@ GL_(QueryResolutions) {
     if (e && *e) { for (char *q = (char *)e; *q && nm < 32;) { modes[nm++] = (uint32_t)strtoul(q, &q, 16); while (*q == ',') q++; } }
     else {
         /* RT_SCREEN=WxH (the page passes the screen's pixels): like a PC offering only what its
-         * monitor shows, hide modes bigger than that (the game starts in the biggest one) */
+         * monitor shows, hide modes bigger than that (new players: 640x480, or 1280x720 on a wide
+         * screen, runtime/widescreen.c) */
         int sw = 0, sh = 0; const char *s = getenv("RT_SCREEN");
         if (s) sscanf(s, "%dx%d", &sw, &sh);
         for (uint32_t i = 0; i < NRES; i++) {

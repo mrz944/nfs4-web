@@ -28,3 +28,6 @@ void f_00519890_orig(CPU *c);
 void f_00519BC0_orig(CPU *c);
 void f_00519C50_orig(CPU *c);
 void f_00539E10_orig(CPU *c);
+void f_004C1AE0_orig(CPU *c);
+void f_004C2440_orig(CPU *c);
+void f_00487810_orig(CPU *c);

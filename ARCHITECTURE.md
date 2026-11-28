@@ -108,8 +108,14 @@ built by `0x51a390` through the callback `0x487720`; picking an entry copies its
 video-memory test, read nowhere else: `w·h·2 ≤ [0x5befa4] / (2 + tripplebuffer)`), and gives a
 mode that isn't 4:3 the width `w | h << 16` in its entry, so config.dat saves the height too. The
 hooked lookup takes the exact size, else the nearest width of the same aspect (a smaller screen
-since), else of 4:3 (plain widths: old configs, and new players' 640), else any. Races load and
+since), else of 4:3 (plain widths: old configs, 640x480 players), else any. Races load and
 run at 16:9 and 21:9 (tested 2560x1080; NFS3 never finished loading wider than 16:9).
+The race start syncs the list's index to the saved width (`0x4878f0`), Options didn't: the hook
+on the list rebuild (`0x487810`) does it when the Graphics screen opens, not on Done (which
+takes the entry at the index). A new player (no usable config.dat: defaults `0x4c1ae0`, then at
+the first race `0x4c2440`, which looks up 640) starts at 1280x720 when the page's screen
+(`RT_SCREEN`) is wider than 4:3 and at least 1280x720; else, and natively, at 640x480. On a
+1080-line screen that is cheaper than 640x480, which the renderer draws twice over (1280x960).
 
 ## Hooks (runtime/hooks.txt, runtime/hooks.h)
 
@@ -134,6 +140,8 @@ can't meet a stale `gen/`. Production needs the same re-lift after a merge.
 | `hud_text`, `text_flush` | `0x52F670`, `0x52F810` | HUD text: the element's shift into x at layout; drawn unshifted |
 | `hud_fonts` | `0x4CE5E0` | the HUD's font sizes, scaled to the strip |
 | `band_view`, `band_screen`, `band_clear`, `band_shake`, `view_fov` | `0x5197D0`, `0x519890`, `0x519BC0`, `0x519C50`, `0x539E10` | Wide Screen's readers: run with it off in a mode wider than 4:3 |
+| `mode_list_build` | `0x487810` | the Options mode list rebuilt: when Graphics opens (back at `0x487a11`), its index (`0x7c3d20`) follows the saved width |
+| `cfg_defaults`, `detail_defaults` | `0x4C1AE0`, `0x4C2440` | the default settings (no usable config.dat) and the first race's default mode: 1280x720 for a new player whose screen (`RT_SCREEN`) is wider than 4:3 and has room |
 | `mode_list` (`runtime/widescreen.c`) | `0x51A390` | the screen modes for Options › Graphics: all aspects, wide widths saved as `w \| h << 16` |
 | `mode_lookup` (`runtime/widescreen.c`) | `0x51A530` | saved width and depth → mode record: exact size, same aspect, then 4:3 |
 

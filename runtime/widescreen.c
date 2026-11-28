@@ -157,6 +157,48 @@ void hook_mode_lookup(CPU *c) {
     c->r[ESP] += 4;
 }
 
+/* 0x487810: empties the Options list and fills it (mode_list). The list's index (0x7c3d20) is
+ * what Options > Graphics shows as the current mode, but the saved width (0x7c3d24) is what the
+ * game starts races in; the race start syncs the index to it (0x4878f0), Options didn't: the
+ * index pointed elsewhere when the list changed since (another RT_SCREEN, a new player's
+ * default below). Synced here when the Graphics screen opens (0x487a00, back at 0x487a11),
+ * before it keeps a copy for Cancel; not on Done (0x487a50), which takes the entry at the index
+ * as the player's pick. */
+#define MODE_INDEX 0x7c3d20u
+#define MODE_WIDTH 0x7c3d24u
+void hook_mode_list_build(CPU *c) {
+    int opening = RD32(c->r[ESP]) == 0x487a11u;
+    f_00487810_orig(c);
+    if (!opening) return;
+    uint32_t n = RD32(MODE_LIST_N), want = RD32(MODE_WIDTH);
+    for (uint32_t i = 0; i < n; i++)
+        if (RD32(MODE_LIST + MODE_ENTRY * i + 4) == want) { WR32(MODE_INDEX, i); break; }
+}
+
+/* ---- new players (P7) ----
+ * Without a usable config.dat the game takes its defaults (0x4c1ae0) and, at the first race,
+ * its default detail and mode (0x4c2440: 640 wide, or 320 on a slow machine, which then gets
+ * 640x480). When the page's screen (RT_SCREEN) is wider than 4:3 and has room for it, a new
+ * player starts at 1280x720 instead: at 1080 lines the renderer draws 1280x720 once, where
+ * 640x480 was drawn twice over (1280x960). Natively (no RT_SCREEN) nothing changes. A mode the
+ * player picks in Options before the first race stays. */
+#define NEW_DEFAULT (1280u | 720u << 16)
+static int new_default_fits(void) {
+    int sw = 0, sh = 0; const char *s = getenv("RT_SCREEN");
+    return s && sscanf(s, "%dx%d", &sw, &sh) == 2 && sw * 3 > sh * 4 && sw >= 1280 && sh >= 720;
+}
+void hook_cfg_defaults(CPU *c) {
+    f_004C1AE0_orig(c);
+    if (new_default_fits()) WR32(MODE_WIDTH, NEW_DEFAULT);
+    rt_log("ws: default settings (no usable config.dat): screen mode %s",
+           RD32(MODE_WIDTH) == NEW_DEFAULT ? "1280x720" : "the game's");
+}
+void hook_detail_defaults(CPU *c) {
+    uint32_t before = RD32(MODE_WIDTH);
+    f_004C2440_orig(c);
+    if (before == NEW_DEFAULT) WR32(MODE_WIDTH, NEW_DEFAULT);
+}
+
 /* ---- Wide Screen in wide modes (P7) ----
  * Options > Graphics > Wide Screen (0x7c3d5c, on by default) letterboxes the race to a 2:1 band
  * and adds 15 degrees to the fov. In a mode wider than 4:3 the screen is wide already: there
