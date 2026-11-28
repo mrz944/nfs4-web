@@ -31,7 +31,7 @@ A player with an old config.dat keeps their 4:3 mode; nothing changes until they
 | P3 | Hor+ projection | ☑ 2026-11-27 (replay TV cameras: check in P6) |
 | P4 | Culling, clipping, effects at the new edges | ☑ 2026-11-28 (nothing to change) |
 | P5 | HUD and 2D overlays | ☑ 2026-11-28 |
-| P6 | Mirror, split screen, replays, pause and race-end screens | ☐ |
+| P6 | Mirror, split screen, replays, pause and race-end screens | ☑ 2026-11-28 (replay zoom cameras: need a real replay) |
 | P7 | Page, defaults, settings migration | ☐ |
 | P8 | Frame rate and pacing (Vulkan Thrash) | ☐ |
 | P9 | Mods analysis and the features worth taking (HS Tweaks) | ☐ (needs the downloads) |
@@ -317,7 +317,28 @@ triangles are HUD. **Done when**: HUD looks right at 16:9 and 16:10 and unchange
 - Hot Pursuit: the cop radar and the arrest screens. High Stakes and career: their race-end screens.
 - Online: the in-race chat or messages, if any.
 
-**Done when**: each checked natively once. **Findings**:
+**Done when**: each checked natively once. **Findings** (2026-11-28):
+
+- **Mirror**: Options › Heads Up Display › Rear View Mirror is settings `+0x17c` (`0x7c3d80`).
+  The frame render `0x511120(pass, player)` draws pass 1 (the mirror) when `0x510df0` says so: not
+  split screen, `[0x828fdc]` = 0, the mirror flag, and `0x43c490`: the player's car not flagged
+  `[car + 0x1f8] & 2` (**set with RT_AUTOPILOT: no mirror in autopilot races**), no replay, camera
+  mode not 1–3…, camera 1–6. At 1280x720 the mirror is HUD element 4's rect on the 4:3 strip,
+  centred: projection 289×180 (385×240 at 1280x960, the same 1.6:1), the same picture scaled, at
+  the same place relative to the HUD. Nothing to change. (The black strip at the top with the
+  mirror on is the game's, at 4:3 too.) Frames `build/baseline/p6-mirror-*`.
+- **Split screen**: done in P3 (both views Hor+) and P5 (both HUDs, the maps on the right).
+- **Hot Pursuit** (Single Player Arcade › Hot Pursuit, 320,226): the cop radar strip (top centre)
+  and the TICKETS box (right, under damage) are anchored and proportional at 16:9.
+- **Replays**: an autopilot race (2 laps, ~4.5 min; laps in the settings `+0x10e8` have no effect,
+  the menu's count wins) writes `replay.rp4`; copied into `savedata/SAVES/*.rp4` it plays from
+  Load › Replays (click the name at 330,98, then LOAD). Its first TV camera (trackside, normal fov
+  path) is right at 16:9. But an autopilot replay records no player input, so nothing moves and
+  no zoom camera came up: **the zoom path (`camera_view`) and camera type 8 (`0x43a650`) are still
+  unchecked**; they need a replay of a human-driven race (copy one in from a real player).
+- **Race-end screens and arrests**: the in-race overlay (Race Summary etc.), full-width like the
+  pause menu, kept stretched (P5 decision).
+- **Online**: the chat is in the lobby (640x480 menus) only; an online race uses the same HUD.
 
 ## P7: page and settings
 
