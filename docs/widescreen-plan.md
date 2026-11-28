@@ -36,7 +36,7 @@ A player with an old config.dat keeps their 4:3 mode; nothing changes until they
 | P8 | Frame rate and pacing (Vulkan Thrash) | ☑ 2026-11-28 (nothing to change; Thrash's own change: P9) |
 | P9 | Mods analysis and the features worth taking (HS Tweaks) | ☐ (needs the downloads) |
 | P10 | Positional Updates 8 → 32 Hz (optional) | ◐ 2026-11-28 (measured; the default is the user's call) |
-| P11 | Docs, changelog, staging test, merge | ☐ |
+| P11 | Docs, changelog, staging test, merge | ◐ 2026-11-29 (docs and changelog written; staging test and merge open) |
 
 ## How changes go into the game (the design rule)
 
@@ -516,6 +516,14 @@ instances through a private relay, `RT_NET_DELAY=75` on both: 150 ms round trip,
 - Commits split by topic when the user asks; merging into main and deploying to nfs4.xyz only
   when the user says so. After the merge, production needs `RELIFT=1 ./build.sh game` and
   `./build-web.sh game` (the hook list changes the lifted code).
+
+**Findings** (2026-11-29): README.md (feature list, Graphics modes rewritten, status line) and a
+`web/changelog.json` entry dated 2026-11-29 (move it to the release day at the merge) are
+written; ARCHITECTURE.md was kept current phase by phase. Open before the merge: the user's
+staging check of P7 (desktop, ultrawide, phone, a new player), the P10 default (8 or 32 a
+second), P9 (needs the mod downloads), and the replay zoom cameras from P6 (a human-driven
+replay). Merging into main when the user says so; then production needs `RELIFT=1 ./build.sh
+game` and `./build-web.sh game`.
 
 ## Testing notes
 
