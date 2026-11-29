@@ -96,7 +96,7 @@ When hosting, NFS4 asks:
   car reacts instantly whoever hosts, which makes it the better choice over the internet.
 
 Race traffic: Controller Updates send 32 small packets/s each way, as in NFS3. Positional Updates
-send about 8 position packets/s (~240 bytes) and each game simulates its own car. Tested natively with
+send 32 position packets/s (~240 bytes; the game's own rate is 8, see `runtime/netrate.c`) and each game simulates its own car. Tested natively with
 `RT_NET_DELAY=75` on both sides (150 ms round trip): a two-player race runs with matching clocks and no drops.
 
 **Verified natively** (`tools/nettest.sh`, two headless instances through the relay): the game
@@ -200,7 +200,7 @@ How it all fits together: [ARCHITECTURE.md](ARCHITECTURE.md). Public hosting: [d
 | `RT_CURSOR_ADDR=689510` | scripted `CLICK@x;y` move from the game's real cursor (NFS4 moves it to the focused button itself) |
 | `RT_DUMP_H=H` | headless frame dumps H pixels high, width from the frame's aspect (default 480; `0`: the frame's own size) |
 | `RT_WS_LOG=1` | log the widescreen hooks' arguments (`runtime/widescreen.c`, each distinct call once) |
-| `RT_POS_HZ=16\|32` | Positional Updates sent 16 or 32 times a second instead of 8 (`runtime/netrate.c`) |
+| `RT_POS_HZ=8\|16` | Positional Updates sent 8 (the game's own rate) or 16 times a second instead of 32 (`runtime/netrate.c`) |
 | `RT_INPUT=…,MEMDUMP` | dump the exe's data/bss to `build/mem_<t>.bin` (reverse-engineering aid) |
 | `RT_INPUT=…,POKE@addr=value` | set a guest dword (hex), e.g. a game setting |
 | `RT_MULTICORE=1` | turn off single-core mode |

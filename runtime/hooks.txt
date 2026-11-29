@@ -21,4 +21,4 @@
 4c1ae0 cfg_defaults   # widescreen.c: the default settings (no or unusable config.dat)
 4c2440 detail_defaults # widescreen.c: the first race's default detail and screen mode
 487810 mode_list_build # widescreen.c: rebuilds the Options mode list (count 0, then mode_list)
-523b60 pos_send       # netrate.c: Positional Updates, sent every 8th 64 Hz step (RT_POS_HZ)
+523b60 pos_send       # netrate.c: Positional Updates, sent every 2nd 64 Hz step (RT_POS_HZ)

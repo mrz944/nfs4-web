@@ -5,8 +5,9 @@
  * +0x58; the host adds the AI cars, 33 bytes each) when (step & 7) == 7: 8 a second. A car in
  * state 3 (+0x2ac) on a client sends only when (step & 31) == 31. The receiver (0x4f68b0, and
  * the network car's control 0x418020 -> 0x5241c0) takes each packet's step and extrapolates
- * from it, so packets need no fixed spacing.
- *   RT_POS_HZ=16|32   send on every 4th or 2nd step instead (8: the game's own rate)
+ * from it, so packets need no fixed spacing. We send 32 a second (decided after the P10
+ * measurements: the worst position errors drop 20-60% for 2x the bytes; old builds mix fine).
+ *   RT_POS_HZ=8|16    send on every 8th (the game's own rate) or 4th step instead
  * The extra sends run the original with the step it reads made (step & ~31) | 7: its 8-step
  * test passes and the 32-step one doesn't, so state 3 keeps its 2 a second. Nothing it calls
  * reads the step (the packet's stamp is eax, the real step). */
@@ -17,7 +18,7 @@
 static int pos_div(void) {
     static int div;
     if (!div) {
-        const char *e = getenv("RT_POS_HZ"); int hz = e ? atoi(e) : 8;
+        const char *e = getenv("RT_POS_HZ"); int hz = e ? atoi(e) : 32;
         div = hz >= 32 ? 2 : hz >= 16 ? 4 : 8;
         if (div != 8) rt_log("net: Positional Updates %d a second", 64 / div);
     }
