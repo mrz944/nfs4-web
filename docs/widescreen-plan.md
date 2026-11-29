@@ -32,10 +32,10 @@ A player with an old config.dat keeps their 4:3 mode; nothing changes until they
 | P4 | Culling, clipping, effects at the new edges | ☑ 2026-11-28 (nothing to change) |
 | P5 | HUD and 2D overlays | ☑ 2026-11-28 |
 | P6 | Mirror, split screen, replays, pause and race-end screens | ☑ 2026-11-28 (replay zoom cameras: need a real replay) |
-| P7 | Page, defaults, settings migration | ◐ 2026-11-28 (native done; staging test by the user) |
+| P7 | Page, defaults, settings migration | ☑ 2026-11-29 (staging checked by the user) |
 | P8 | Frame rate and pacing (Vulkan Thrash) | ☑ 2026-11-28 (nothing to change; Thrash's own change: P9) |
 | P9 | Mods analysis and the features worth taking (HS Tweaks) | ☐ (needs the downloads) |
-| P10 | Positional Updates 8 → 32 Hz (optional) | ◐ 2026-11-28 (measured; the default is the user's call) |
+| P10 | Positional Updates 8 → 32 Hz (optional) | ☑ 2026-11-29 (32 a second, the user's call) |
 | P11 | Docs, changelog, staging test, merge | ◐ 2026-11-29 (docs and changelog written; staging test and merge open) |
 
 ## How changes go into the game (the design rule)
@@ -432,9 +432,18 @@ change; the pacing is as even as a 64 Hz game allows.
 
 ## P9: the mods
 
-The user downloads them into `build/mods/` (links in the GitHub issue; HS Music And Tweaks'
-archive password is in the issue). Each archive is unpacked into its own new, empty folder.
-Never run them under Windows or Wine; Python on them only with `-I`.
+The user downloads them into `build/mods/` (from the GitHub issue by De-M-oN; HS Music And
+Tweaks' archive password is in the issue):
+
+- **Vulkan Thrash driver** ("uncapped fps, widescreen patches, all in one"):
+  https://www.nfsaddons.com/downloads/nfshs/tools/11454/vulkan-thrash-driver-uncapped-fps-widescreen-patches-all-in-one.html
+- **HS Music And Tweaks** (`HS Music And Tweaks_v1.xx.rar`, the latest; its Music Pack archive
+  only for the music part): https://mega.nz/folder/RTllXCTY#tkjxYcLPp7gbXqtZ3JW-8w
+  Claims: multi-core stable, interactive music from OGG files, a single-player randomizer,
+  faster loading and fewer loading screens. Installs as `dinput.dll` or an ASI plugin.
+
+Each archive is unpacked into its own new, empty folder. Never run them under Windows or Wine;
+Python on them only with `-I`.
 
 1. **List what each changes.** Write `tools/moddiff.py`: for a patched exe, a byte diff against
    ours grouped into ranges, each range disassembled and named by the lifted function it falls
@@ -507,6 +516,8 @@ instances through a private relay, `RT_NET_DELAY=75` on both: 150 ms round trip,
   position should matter more.
 - **Compatibility**: the mixed race ran to the end on both sides with 0 drops; each direction
   simply follows its sender's rate. No build check needed.
+- **Decided** (2026-11-29, the user): 32 a second by default; `RT_POS_HZ=8` gives the game's own
+  rate back.
 
 ## P11: release
 
@@ -519,11 +530,10 @@ instances through a private relay, `RT_NET_DELAY=75` on both: 150 ms round trip,
 
 **Findings** (2026-11-29): README.md (feature list, Graphics modes rewritten, status line) and a
 `web/changelog.json` entry dated 2026-11-29 (move it to the release day at the merge) are
-written; ARCHITECTURE.md was kept current phase by phase. Open before the merge: the user's
-staging check of P7 (desktop, ultrawide, phone, a new player), the P10 default (8 or 32 a
-second), P9 (needs the mod downloads), and the replay zoom cameras from P6 (a human-driven
-replay). Merging into main when the user says so; then production needs `RELIFT=1 ./build.sh
-game` and `./build-web.sh game`.
+written; ARCHITECTURE.md was kept current phase by phase. Open before the merge: P9 (needs the
+mod downloads) and the replay zoom cameras from P6 (a human-driven replay). P7's staging check
+passed and P10 sends 32 a second (both 2026-11-29). Merging into main when the user says so;
+then production needs `RELIFT=1 ./build.sh game` and `./build-web.sh game`.
 
 ## Testing notes
 
