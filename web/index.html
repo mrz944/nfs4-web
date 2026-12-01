@@ -589,7 +589,7 @@ if (location.protocol === 'http:' && /(^|\.)nfs4\.xyz$/.test(location.hostname))
             <label class="opt"><input type="checkbox" data-set="fullscreen"><span><b>Start in fullscreen</b><i>Alt+Enter switches during the game.</i></span></label>
             <label class="opt"><input type="checkbox" data-set="fps"><span><b>FPS counter</b><i>Frames per second, bottom right.</i></span></label>
             <label class="opt"><input type="checkbox" data-set="movies"><span><b>Intro movies</b><i>The EA intro and the menu movies. Off by default: in some browsers they can stall the start.</i></span></label>
-            <label class="opt"><input type="checkbox" data-set="pads"><span><b>Gamepads and wheels</b><i>Once you've used one here, Start Game waits for a press on it. It drives right away: left stick steers, the triggers are gas and brake. Off hides controllers from the game.</i></span></label>
+            <label class="opt"><input type="checkbox" data-set="pads"><span><b>Gamepads and wheels</b><i>Start Game waits for a press on yours, and it drives right away: left stick steers, the triggers are gas and brake. Off keeps the keyboard as player 1 with a controller plugged in.</i></span></label>
             <label class="opt sel touch-set"><b>Touch steering</b><select data-set="touchSteer">
               <option value="buttons">Buttons</option><option value="stick">Thumb stick (slide)</option><option value="tilt">Tilt the phone</option><option value="off">Off (no touch controls)</option>
             </select><i>The round button at the top right switches during the game. The stick and tilt press the arrow keys once you steer past a third of the way.</i></label>
@@ -636,7 +636,7 @@ if (location.protocol === 'http:' && /(^|\.)nfs4\.xyz$/.test(location.hostname))
           <dl class="specs">
             <dt>Via server</dt><dd>If two browsers can't connect directly (strict routers), packets go through this server instead. It works, just a little slower.</dd>
             <dt>Keep it visible</dt><dd>Leave every game window open while racing. A minimised tab can fall behind.</dd>
-            <dt>Controllers</dt><dd>Gamepads and wheels work: turn them on in <i>Game Settings</i>, then press a button on yours before <i>Start Game</i>, or when it asks (the browser only shows a controller after a press; Start asks once you've used one in this browser). It drives right away: the left stick steers, the triggers (or a wheel's pedals) are gas and brake, A handbrake, B look behind, X horn, Y camera, RB/LB shift up/down, Back reset, LS lights, RS spike strip, Start pauses. Change it in the game's <b>Options → Controllers</b>; your own setup is kept.</dd>
+            <dt>Controllers</dt><dd>Gamepads and wheels work: turn them on in <i>Game Settings</i>, then press a button on yours when <i>Start Game</i> asks (the browser only shows it after a press). It drives right away: the left stick steers, the triggers (or a wheel's pedals) are gas and brake, A handbrake, B look behind, X horn, Y camera, RB/LB shift up/down, Back reset, LS lights, RS spike strip, Start pauses. Change it in the game's <b>Options → Controllers</b>; your own setup is kept.</dd>
             <dt>Names</dt><dd>Your lobby name is written into the game before it starts; it shows in the game's name dialog and in the race.</dd>
           </dl>
         </div>

@@ -464,7 +464,7 @@ const patchIni = (t, movies = false) => iniSet(iniSet(iniSet(t, 'ThrashDriver', 
 // when the game starts: intro movies (nfs4.ini NoMovies), fullscreen, the fps counter, the
 // resolutions the game offers (RT_SCREEN, glide.c), the render scale (gpu.c), controllers,
 // volume and the touch controls (setupTouch: steering, size, side; on phones and tablets only).
-const SETTINGS_DEFAULT = { fullscreen: false, fps: false, movies: false, pads: true, screen: 'auto', quality: 'auto', volume: 100,
+const SETTINGS_DEFAULT = { fullscreen: false, fps: false, movies: false, pads: false, screen: 'auto', quality: 'auto', volume: 100,
   touchSteer: 'buttons', touchSize: 'auto', touchSwap: false };
 const settings = { ...SETTINGS_DEFAULT };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('nfs4.settings') || '{}')); } catch {}
@@ -1051,25 +1051,21 @@ function watchPads() {
     if (gameStarted && pads.length && !padsAtStart) { el.textContent = `${padName(pads[0])} connected: reload the page to drive with it.`; return; }
     if (gameStarted) return;
     el.textContent = !settings.pads ? ''
-      : pads.length ? `Controller: ${pads.map(padName).join(', ')}. It drives right away (change it in the game's Options › Controllers).`
-      : padSeen() ? 'Controller or wheel? Start Game asks for a press on it.' : 'Controller or wheel? Press any button on it before Start.';
+      : pads.length ? `Controller: ${pads.map(padName).join(', ')}. It drives right away (change it in the game's Options › Controllers).` : 'Controller or wheel? Start Game asks for a press on it.';
   };
   watchPads.show = show;
-  window.addEventListener('gamepadconnected', (e) => { log(`controller connected: ${e.gamepad.id} (${e.gamepad.mapping || 'raw'} mapping, ${e.gamepad.axes.length} axes, ${e.gamepad.buttons.length} buttons)`); show(); padSeen(true);
+  window.addEventListener('gamepadconnected', (e) => { log(`controller connected: ${e.gamepad.id} (${e.gamepad.mapping || 'raw'} mapping, ${e.gamepad.axes.length} axes, ${e.gamepad.buttons.length} buttons)`); show();
     if (gameStarted && !padsAtStart) { $('hint').textContent = 'Controller connected: reload the page to drive with it (the game looks for controllers at start)'; $('hint').hidden = false; } });
   window.addEventListener('gamepaddisconnected', show);
   show();
 }
 let padsAtStart = 0;
-// a controller has been seen in this browser before (localStorage nfs4.padSeen)
-function padSeen(set) {
-  try { if (set) localStorage.setItem('nfs4.padSeen', '1'); return localStorage.getItem('nfs4.padSeen') === '1'; } catch { return false; }
-}
 // Start with Gamepads and wheels on but no controller seen yet: the browser only shows one after a
 // press, and the game only takes the ones there at its start. So Start waits, over the whole page,
-// for a press on one (or "Start without it", Enter or Esc), before anything loads. Only in a browser
-// that has had a controller before: Gamepads and wheels is on by default here (NFS2 Web: off), and
-// keyboard and phone players shouldn't get the question at every Start.
+// for a press on one (or "Start without it", Enter or Esc), before anything loads. Gamepads and
+// wheels is off by default (as in NFS2 and NFS3 Web), so only players who turned it on are asked.
+// Not on phones: there the touch controls are the controller, and tilt steering has to be asked
+// for inside the Start tap.
 function waitForPad() {
   const box = $('padask');
   return new Promise((done) => {
@@ -1208,7 +1204,7 @@ const mark = (k) => { if (phase[k] == null) phase[k] = Math.round(performance.no
 
 async function start() {
   $('start').disabled = true;
-  if (settings.pads && padSeen() && !padList().length && !new URLSearchParams(location.search).has('autostart')) await waitForPad();
+  if (settings.pads && !padList().length && !touchWanted() && !new URLSearchParams(location.search).has('autostart')) await waitForPad();
   mark('click');                                                     // after the controller prompt: the load phases stay the game's
   padsAtStart = padList().length;
   if (touchWanted() && settings.touchSteer === 'tilt') askTilt();      // still inside the Start tap
