@@ -1029,15 +1029,42 @@ function watchPads() {
     if (gameStarted && pads.length && !padsAtStart) { el.textContent = `${padName(pads[0])} connected: reload the page to drive with it.`; return; }
     if (gameStarted) return;
     el.textContent = !settings.pads ? ''
-      : pads.length ? `Controller: ${pads.map(padName).join(', ')}. Choose it in Options › Controllers.` : 'Controller or wheel? Press any button on it before Start.';
+      : pads.length ? `Controller: ${pads.map(padName).join(', ')}. It drives right away (change it in the game's Options › Controllers).`
+      : padSeen() ? 'Controller or wheel? Start Game asks for a press on it.' : 'Controller or wheel? Press any button on it before Start.';
   };
   watchPads.show = show;
-  window.addEventListener('gamepadconnected', (e) => { log(`controller connected: ${e.gamepad.id} (${e.gamepad.mapping || 'raw'} mapping, ${e.gamepad.axes.length} axes, ${e.gamepad.buttons.length} buttons)`); show();
+  window.addEventListener('gamepadconnected', (e) => { log(`controller connected: ${e.gamepad.id} (${e.gamepad.mapping || 'raw'} mapping, ${e.gamepad.axes.length} axes, ${e.gamepad.buttons.length} buttons)`); show(); padSeen(true);
     if (gameStarted && !padsAtStart) { $('hint').textContent = 'Controller connected: reload the page to drive with it (the game looks for controllers at start)'; $('hint').hidden = false; } });
   window.addEventListener('gamepaddisconnected', show);
   show();
 }
 let padsAtStart = 0;
+// a controller has been seen in this browser before (localStorage nfs4.padSeen)
+function padSeen(set) {
+  try { if (set) localStorage.setItem('nfs4.padSeen', '1'); return localStorage.getItem('nfs4.padSeen') === '1'; } catch { return false; }
+}
+// Start with Gamepads and wheels on but no controller seen yet: the browser only shows one after a
+// press, and the game only takes the ones there at its start. So Start waits, over the whole page,
+// for a press on one (or "Start without it", Enter or Esc), before anything loads. Only in a browser
+// that has had a controller before: Gamepads and wheels is on by default here (NFS2 Web: off), and
+// keyboard and phone players shouldn't get the question at every Start.
+function waitForPad() {
+  const box = $('padask');
+  return new Promise((done) => {
+    let timer = 0;
+    const end = (why) => {
+      clearInterval(timer); removeEventListener('gamepadconnected', check); removeEventListener('keydown', key, true);
+      box.hidden = true; log(`controller prompt: ${why}`); done();
+    };
+    const check = () => { const p = padList(); if (p.length) end(`${padName(p[0])} pressed`); };
+    const key = (e) => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); end('started without one'); } };
+    $('padask-skip').onclick = () => end('started without one');
+    addEventListener('gamepadconnected', check); addEventListener('keydown', key, true);
+    timer = setInterval(check, 100);                       // some browsers only fill getGamepads() a moment later
+    box.hidden = false; $('padask-skip').focus();
+    check();
+  });
+}
 
 // ------------------------------------------------------------------- audio
 // The AudioContext is made inside the Start click (Safari only lets audio start during the
@@ -1159,7 +1186,8 @@ const mark = (k) => { if (phase[k] == null) phase[k] = Math.round(performance.no
 
 async function start() {
   $('start').disabled = true;
-  mark('click');
+  if (settings.pads && padSeen() && !padList().length && !new URLSearchParams(location.search).has('autostart')) await waitForPad();
+  mark('click');                                                     // after the controller prompt: the load phases stay the game's
   padsAtStart = padList().length;
   if (touchWanted() && settings.touchSteer === 'tilt') askTilt();      // still inside the Start tap
   if (padsAtStart) log(`controllers for the game: ${padList().map((p) => `${padName(p)} (${p.mapping || 'raw'}${isWheel(p) ? ', wheel' : ''})`).join(', ')}`);

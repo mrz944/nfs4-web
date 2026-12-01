@@ -384,7 +384,19 @@ if (location.protocol === 'http:' && /(^|\.)nfs4\.xyz$/.test(location.hostname))
   /* loading cover over the game until it really draws, and the small badge for later stalls */
   #loading { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; text-align: center;
     background: radial-gradient(ellipse at 50% 45%, #10288a 0%, #050d38 55%, #01030c 100%); }
-  #loading[hidden], #loadbadge[hidden] { display: none; }
+  #loading[hidden], #loadbadge[hidden], #padask[hidden] { display: none; }
+  /* Start with Gamepads and wheels on and no controller seen yet: wait for a press (waitForPad in main.js) */
+  #padask { position: fixed; inset: 0; z-index: 21; display: grid; place-items: center; text-align: center; padding: 16px;
+    background: radial-gradient(ellipse at 50% 45%, #10288a 0%, #050d38 55%, #01030c 100%); }
+  #padask .ltitle { font: 400 34px/1.1 var(--head); font-style: italic; text-transform: lowercase; color: #fff; text-shadow: 0 0 14px rgba(62, 242, 208, .6), 3px 3px 0 #020822; }
+  #padask .ltitle::first-letter { color: var(--aqua); }
+  #padask svg { display: block; width: 168px; height: auto; margin: 18px auto 6px; }
+  #padask svg .press { animation: padpress 1s steps(2) infinite; }
+  @keyframes padpress { 50% { fill: var(--aqua); } }
+  #padask p { margin: 10px auto 0; max-width: 30em; color: #d0daff; font: 13px/1.45 var(--ui); }
+  #padask p.big { color: #fff; font: 400 16px/1.4 var(--px); text-transform: uppercase; }
+  #padask button { margin-top: 18px; }
+  @media (prefers-reduced-motion: reduce) { #padask svg .press { animation: none; fill: var(--aqua); } }
   #loading .ltitle { font: 400 34px/1.1 var(--head); font-style: italic; text-transform: lowercase; color: #fff; text-shadow: 0 0 14px rgba(62, 242, 208, .6), 3px 3px 0 #020822; }
   #loading .ltitle::first-letter { color: var(--aqua); }
   #loading-text { margin-top: 10px; color: #d0daff; font: 400 16px var(--px); text-transform: uppercase; }
@@ -577,7 +589,7 @@ if (location.protocol === 'http:' && /(^|\.)nfs4\.xyz$/.test(location.hostname))
             <label class="opt"><input type="checkbox" data-set="fullscreen"><span><b>Start in fullscreen</b><i>Alt+Enter switches during the game.</i></span></label>
             <label class="opt"><input type="checkbox" data-set="fps"><span><b>FPS counter</b><i>Frames per second, bottom right.</i></span></label>
             <label class="opt"><input type="checkbox" data-set="movies"><span><b>Intro movies</b><i>The EA intro and the menu movies. Off by default: in some browsers they can stall the start.</i></span></label>
-            <label class="opt"><input type="checkbox" data-set="pads"><span><b>Gamepads and wheels</b><i>Off hides controllers from the game. On: choose yours in Options › Controllers.</i></span></label>
+            <label class="opt"><input type="checkbox" data-set="pads"><span><b>Gamepads and wheels</b><i>Once you've used one here, Start Game waits for a press on it. It drives right away: left stick steers, the triggers are gas and brake. Off hides controllers from the game.</i></span></label>
             <label class="opt sel touch-set"><b>Touch steering</b><select data-set="touchSteer">
               <option value="buttons">Buttons</option><option value="stick">Thumb stick (slide)</option><option value="tilt">Tilt the phone</option><option value="off">Off (no touch controls)</option>
             </select><i>The round button at the top right switches during the game. The stick and tilt press the arrow keys once you steer past a third of the way.</i></label>
@@ -624,7 +636,7 @@ if (location.protocol === 'http:' && /(^|\.)nfs4\.xyz$/.test(location.hostname))
           <dl class="specs">
             <dt>Via server</dt><dd>If two browsers can't connect directly (strict routers), packets go through this server instead. It works, just a little slower.</dd>
             <dt>Keep it visible</dt><dd>Leave every game window open while racing. A minimised tab can fall behind.</dd>
-            <dt>Controllers</dt><dd>Gamepads and wheels work. Press a button on yours before <i>Start Game</i> (the browser only shows it after a press), then set it up in <b>Options → Controllers</b>. On a pad the triggers are gas and brake and Start pauses.</dd>
+            <dt>Controllers</dt><dd>Gamepads and wheels work: turn them on in <i>Game Settings</i>, then press a button on yours before <i>Start Game</i>, or when it asks (the browser only shows a controller after a press; Start asks once you've used one in this browser). It drives right away: the left stick steers, the triggers (or a wheel's pedals) are gas and brake, A handbrake, B look behind, X horn, Y camera, RB/LB shift up/down, Back reset, LS lights, RS spike strip, Start pauses. Change it in the game's <b>Options → Controllers</b>; your own setup is kept.</dd>
             <dt>Names</dt><dd>Your lobby name is written into the game before it starts; it shows in the game's name dialog and in the race.</dd>
           </dl>
         </div>
@@ -723,6 +735,18 @@ if (location.protocol === 'http:' && /(^|\.)nfs4\.xyz$/.test(location.hostname))
 <div id="hint" hidden>Click to capture the mouse · Esc releases it · Alt+Enter fullscreen</div>
 <div id="loading" hidden><div><div class="ltitle">high stakes</div><div id="loading-text">Loading the game…</div><div class="lbar"><i></i></div></div></div>
 <div id="loadbadge" hidden>Loading…</div>
+<div id="padask" hidden role="dialog" aria-labelledby="padask-title"><div>
+  <div class="ltitle" id="padask-title">controller</div>
+  <svg viewBox="0 0 84 50" aria-hidden="true" shape-rendering="crispEdges">
+    <path fill="#0a1640" stroke="#3ef2d0" stroke-width="2" d="M14 8h56l8 8 4 22-6 8h-8l-8-10H24l-8 10H8l-6-8 4-22z"/>
+    <path fill="#3ef2d0" d="M18 18h4v6h6v4h-6v6h-4v-6h-6v-4h6z"/>
+    <circle class="press" fill="#ffffff" cx="62" cy="31" r="4"/><circle fill="#2f62e6" cx="70" cy="23" r="4"/>
+    <circle fill="#2f62e6" cx="54" cy="23" r="4"/><circle fill="#2f62e6" cx="62" cy="15" r="4"/>
+  </svg>
+  <p class="big">Press any button on your controller or wheel.</p>
+  <p>The browser only shows a controller after a press, and the game only takes the ones it finds now. It starts by itself.</p>
+  <button id="padask-skip" class="secondary">Start without it</button>
+</div></div>
 <script>
 // Lo-fi layer (see the comment at the top): the backdrop and the logo are drawn at low resolution,
 // ordered-dithered (Bayer 4x4) to a small palette and shown scaled up with hard pixels.
