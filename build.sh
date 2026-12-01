@@ -35,5 +35,6 @@ ls gen/*/*.c gen/modules.c runtime/*.c | xargs -P"$(nproc)" -I{} sh -c '
   d=$(dirname {}); inc=""; [ "$d" != runtime ] && inc="-I$d"
   o=build/obj/$(echo {} | tr / _ | sed "s/\.c$/.o/")
   if [ ! -f "$o" ] || [ {} -nt "$o" ] || [ runtime/cpu.h -nt "$o" ] || [ runtime/rt.h -nt "$o" ]; then clang '"$CFLAGS"' $inc -c {} -o "$o" || exit 255; fi'
-clang build/obj/*.o -o build/nfs4 -lm -lpthread $(pkg-config --libs sdl2) -lGLESv2 -lEGL
+# only the objects of today's sources: an old lift's (a module dropped or renamed) stay out
+clang $(ls gen/*/*.c gen/modules.c runtime/*.c | tr / _ | sed "s|^|build/obj/|; s/\.c$/.o/") -o build/nfs4 -lm -lpthread $(pkg-config --libs sdl2) -lGLESv2 -lEGL
 echo "built build/nfs4"

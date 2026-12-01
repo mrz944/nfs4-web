@@ -16,7 +16,8 @@ ls gen/*/*.c gen/modules.c runtime/*.c | xargs -P"$(nproc)" -I{} sh -c '
   d=$(dirname {}); inc=""; [ "$d" != runtime ] && inc="-I$d"
   o=build/wasm-obj/$(echo {} | tr / _ | sed "s/\.c$/.o/")
   if [ ! -f "$o" ] || [ {} -nt "$o" ] || [ runtime/cpu.h -nt "$o" ] || [ runtime/rt.h -nt "$o" ]; then emcc '"$CFLAGS"' $inc -c {} -o "$o" || exit 255; fi'
-emcc build/wasm-obj/*.o -o web/dist/nfs4.js -O3 -pthread \
+# only the objects of today's sources: an old lift's (a module dropped or renamed) stay out
+emcc $(ls gen/*/*.c gen/modules.c runtime/*.c | tr / _ | sed "s|^|build/wasm-obj/|; s/\.c$/.o/") -o web/dist/nfs4.js -O3 -pthread \
   -sWASMFS -sPROXY_TO_PTHREAD -sPTHREAD_POOL_SIZE=20 \
   -sINITIAL_MEMORY=1024MB -sSTACK_SIZE=64MB -sDEFAULT_PTHREAD_STACK_SIZE=8MB \
   -sMODULARIZE -sEXPORT_ES6 -sEXPORT_NAME=NFS4 -sENVIRONMENT=web,worker \
