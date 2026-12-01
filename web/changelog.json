@@ -4,7 +4,7 @@
   "days": [
     { "date": "2026-12-01", "items": [
       ["improved", "Controllers get a better layout: left stick steers, the triggers (or a wheel's pedals) are gas and brake, A handbrake, B look behind, X horn, Y camera, RB/LB shift up/down, Back reset, LS lights, RS spike strip. The game's own put Lights on Start, which also pauses, and Reset on RB. A setup of your own in Options → Controllers stays as it is."],
-      ["improved", "Once you've used a controller in your browser, Start Game asks for a press on it first, so the game always gets it."],
+      ["improved", "Gamepads and wheels (Game Settings) is now off by default, as on the NFS2 and NFS3 sites. Turn it on, and Start Game asks for a press on your controller first, so the game always gets it."],
       ["fixed", "Lap Records: the name a new player gets (Player and 4 digits) was already another player's about one time in ten, so their laps weren't taken. New players get a free name, and a given name that's someone else's changes to a free one by itself. Pick your own under Your name any time."]
     ] },
     { "date": "2026-11-30", "items": [
