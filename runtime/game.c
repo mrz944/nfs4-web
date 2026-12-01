@@ -118,7 +118,46 @@ static void autopilot(void) {
     }
 }
 
+/* Controller layout: when the game finds a controller at start it gives player 1 its own joystick
+ * layout, even over a saved keyboard setup (the settings block's +0xb20, config.dat 0xb20; it keeps
+ * a joystick setup the player changed). That layout has Start as Lights (Start also pauses: the page
+ * sends Esc), RB as Reset and X/Y as the gears, so while it is the game's own, it becomes the same as
+ * NFS2 Web's: left stick and triggers drive as before (axis X; axis Y, which the page makes brake -
+ * gas), A handbrake, B look behind, X horn (siren), Y camera, RB/LB shift up/down, Back reset, LS
+ * lights, RS spike strip. Player 1's table: 19 entries of 4 bytes in the Controllers screen's order
+ * (steer right, steer left, accelerate, brake, handbrake, shift up, shift down, camera, horn, look
+ * behind, reset, spike strip, lights, look left, look right, next cop, wingman, change cop car,
+ * roadblock); an entry is a key (04 scancode 00 vk), a button (02 n 00 00; the page's buttons: A B X
+ * Y LB RB Back Start LS RS LT RT) or an axis (01 dir threshold axis: dir ff = above, 00 = below; axis
+ * 0 X, 1 Y). Found by MEMDUMPs of the Controllers screen with and without RT_FAKEPAD. Decided once,
+ * at the first frame the table holds the game's joystick layout or the player's own; the game saves
+ * it with its settings. Reset To Defaults in the game gives its own layout back. RT_PAD_GAME=1 keeps
+ * the game's layout. */
+#define CONTROLS_P1 0x7c4724u                    /* settings block 0x7c3c04 + 0xb20 */
+static const uint8_t pad_game[52] = {
+    0x01,0xff,0x80,0, 0x01,0x00,0x7f,0, 0x01,0x00,0x7f,1, 0x01,0xff,0x80,1,      /* axes: X steers, Y gas/brake */
+    0x02,0,0,0, 0x02,2,0,0, 0x02,3,0,0, 0x02,1,0,0, 0x02,4,0,0,                  /* A handbrake, X/Y gears, B camera, LB horn */
+    0x04,0x30,0,0x42, 0x02,5,0,0, 0x02,6,0,0, 0x02,7,0,0 };                      /* key B look behind, RB reset, Back spike, Start lights */
+static const uint8_t pad_ours[52] = {
+    0x01,0xff,0x80,0, 0x01,0x00,0x7f,0, 0x01,0x00,0x7f,1, 0x01,0xff,0x80,1,
+    0x02,0,0,0, 0x02,5,0,0, 0x02,4,0,0, 0x02,3,0,0, 0x02,2,0,0,                  /* A handbrake, RB up, LB down, Y camera, X horn */
+    0x02,1,0,0, 0x02,6,0,0, 0x02,9,0,0, 0x02,8,0,0 };                            /* B look behind, Back reset, RS spike strip, LS lights */
+static void pad_controls(void) {
+    static int done = -1;
+    if (done < 0) { const char *e = getenv("RT_PAD_GAME"); done = e && *e && *e != '0'; }
+    extern int dinput_pads_offered(void);
+    if (done || !dinput_pads_offered()) return;
+    uint8_t t = G[CONTROLS_P1];
+    if (t != 0x01 && t != 0x02) return;            /* not yet the joystick layout (start-up) */
+    if (!memcmp(G + CONTROLS_P1, pad_game, sizeof pad_game)) {
+        memcpy(G + CONTROLS_P1, pad_ours, sizeof pad_ours);
+        rt_log("game: player 1's controller layout set (it was the game's own)");
+    }
+    done = 1;
+}
+
 void game_frame(void) {
+    pad_controls();
     autopilot();
     lap_watch();
 }

@@ -319,6 +319,8 @@ static uint32_t di_CreateDevice(CPU *c, const uint32_t *a) {
     WR32(A(2), o);
     return DI_OK;
 }
+static int n_offered;                           /* controllers the game was given (game.c pad_controls) */
+int dinput_pads_offered(void) { return n_offered; }
 static uint32_t di_EnumDevices(CPU *c, const uint32_t *a) {
     /* the game asks for joysticks (type 4); mouse and keyboard it creates itself */
     uint32_t type = A(1), cb = A(2), ref = A(3), n = 0;
@@ -335,6 +337,7 @@ static uint32_t di_EnumDevices(CPU *c, const uint32_t *a) {
         }
         gfree(p);
     }
+    if ((type == 0 || type == 4) && (int)n > n_offered) n_offered = (int)n;
     rt_log("DirectInput::EnumDevices(type=%u) -> %u controller(s)%s%s", type, n, pads[0].connected ? ": " : "", pads[0].connected ? pads[0].name : "");
     return DI_OK;
 }

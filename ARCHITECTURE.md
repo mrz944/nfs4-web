@@ -43,7 +43,10 @@ The modern patch's `data/menus` must be merged into the CD's `data/MENUS`. Looku
 case-insensitive per path component, and two folders that differ only in case would hide one of them.
 
 `savedata/config.dat` is a straight copy of the settings block (`0x7c3c04`, `0x18a4` bytes, replay
-state cleared), the same block a replay file starts with.
+state cleared), the same block a replay file starts with. Player 1's controls are at `+0xb20`,
+player 2's at `+0xb6c`: 19 entries of 4 bytes each (key, button or axis; `runtime/game.c`
+`pad_controls`). A controller found at start gets player 1 the game's joystick layout, even over a
+saved keyboard setup. The runtime swaps that layout for NFS2 Web's while it is still the game's own.
 
 ## Display modes (runtime/glide.c)
 
