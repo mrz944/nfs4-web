@@ -36,7 +36,7 @@ A player with an old config.dat keeps their 4:3 mode; nothing changes until they
 | P8 | Frame rate and pacing (Vulkan Thrash) | ☑ 2026-11-28 (nothing to change; Thrash's own change: P9) |
 | P9 | Mods analysis and the features worth taking (HS Tweaks) | ☐ (needs the downloads) |
 | P10 | Positional Updates 8 → 32 Hz (optional) | ☑ 2026-11-29 (32 a second, the user's call) |
-| P11 | Docs, changelog, staging test, merge | ◐ 2026-11-29 (docs and changelog written; staging test and merge open) |
+| P11 | Docs, changelog, staging test, merge | ☑ 2026-11-30 (merged into main; production relifted and rebuilt) |
 
 ## How changes go into the game (the design rule)
 
