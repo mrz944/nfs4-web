@@ -2,7 +2,7 @@
   "game": "NFS4 High Stakes",
   "about": "What changed on nfs4.xyz, day by day. Kinds: new, improved, fixed. Days run 05:00 to 05:00 Polish time. nfs3-webgl's tools/discord/changelog.mjs posts them to Discord.",
   "days": [
-    { "date": "2026-11-29", "items": [
+    { "date": "2026-11-30", "items": [
       ["new", "Widescreen: 16:9 and 16:10 race modes up to 3840×2160 (Options › Graphics › Screen Size). You see more at the sides instead of a stretched picture, and the HUD keeps its shape at the screen's edges."],
       ["improved", "New players on a widescreen display start races at 1280×720."],
       ["improved", "Wide Screen in Options › Graphics now only letterboxes 4:3 modes; wide modes fill the screen."],
