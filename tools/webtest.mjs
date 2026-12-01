@@ -1,7 +1,7 @@
 // Headless browser smoke test for the web build (dev only).
 //   node tools/webtest.mjs [url] [seconds] [outdir]
 // Launches Playwright's Chromium with remote debugging, logs console output,
-// saves a screenshot every 5 s, and can send keys: KEYS="12:Enter,20:Enter"
+// saves a screenshot every 5 s, and can send keys: KEYS="12:Enter,20:Enter"; WINDOW=1600,900 sets the window size
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync, readdirSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -16,7 +16,7 @@ const exe = process.env.CHROME || `${pw}/${cdir}/chrome-linux64/chrome`;
 const port = 9333;
 const chrome = spawn(exe, ['--headless=new', `--remote-debugging-port=${port}`, '--user-data-dir=' + out + '/profile',
   '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--autoplay-policy=no-user-gesture-required',
-  '--no-first-run', '--window-size=1280,960'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  '--no-first-run', '--window-size=' + (process.env.WINDOW || '1280,960')], { stdio: ['ignore', 'ignore', 'pipe'] });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let ws;
 for (let i = 0; i < 50 && !ws; i++) {
