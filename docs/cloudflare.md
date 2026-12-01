@@ -24,6 +24,16 @@ build/bin/cloudflared tunnel --no-autoupdate --config build/cloudflare/config.ym
 
 Restart the first after `./build-web.sh` or page changes.
 
+## Staging (staging.nfs4.xyz)
+
+A test site for a branch, from a git worktree of this repository (`~/DEV/nfs4-webgl-staging`):
+its own tunnel `nfs4-staging`, port 8085 and its own data in that worktree's `build/`, apart from
+production. `tools/staging.sh` (run in the worktree) does the setup (reflink copies of `game/`,
+`gen/`, `.venv/`, `web/dist`), `tunnel-setup` (tunnel + DNS, with the nfs4.xyz login above),
+`server`, `tunnel` and `password`. `serve.mjs --staging` puts a password page in front of
+everything (always when it serves the game files itself), a STAGING ribbon on the page, noindex
+and private caching; without `--staging` the server is unchanged.
+
 ## DNS (one time)
 
 ```sh
