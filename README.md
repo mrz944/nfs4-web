@@ -208,7 +208,7 @@ How it all fits together: [ARCHITECTURE.md](ARCHITECTURE.md). Public hosting: [d
 | `RT_GUARD=1` | fault on guest accesses past 512 MB, like the browser (natively they silently read zeros) |
 | `RT_NET_DELAY=ms` · `RT_FPS_LOG=1` · `RT_TICK_MS=15.6` | simulated latency · fps log · Windows-like coarse timers |
 | `RT_NET_JITTER=ms` · `RT_NET_STALL=every_ms:ms` | random extra latency (no reordering) · freeze the game now and then, like a slow computer |
-| `RT_FAKEPAD=1` · `JOY@axis;v`, `JOYB@n` in `RT_INPUT` | a test controller at start · move its axes, press its buttons |
+| `RT_FAKEPAD=1` · `JOY@axis;v`, `JOYB@n`, `JOYP@degrees` in `RT_INPUT` | a test controller at start · move its axes, press its buttons, press its hat |
 | `RT_AUTOPILOT=1` | the game's AI drives your car, so a scripted race finishes with real laps (`game: lap …` in the log) |
 | `tools/audiosim.sh`, then `RT_WAV=f RT_SIM_DRIFT=x build/nfs4sim game` | the browser's audio path natively, recorded to a WAV (sound card off by x, e.g. -0.0003); the log sums up the sound once a minute |
 
