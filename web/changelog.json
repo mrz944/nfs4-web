@@ -2,6 +2,9 @@
   "game": "NFS4 High Stakes",
   "about": "What changed on nfs4.xyz, day by day. Kinds: new, improved, fixed. Days run 05:00 to 05:00 Polish time. nfs3-webgl's tools/discord/changelog.mjs posts them to Discord.",
   "days": [
+    { "date": "2026-12-02", "items": [
+      ["fixed", "Controllers: steering with the left stick no longer takes away gas, and the brake works while you hold the gas. Before, the stick's up and down mixed into the gas, and pressing both triggers (or pedals) did nothing."]
+    ] },
     { "date": "2026-12-01", "items": [
       ["improved", "Controllers get a better layout: left stick steers, the triggers (or a wheel's pedals) are gas and brake, A handbrake, B look behind, X horn, Y camera, RB/LB shift up/down, Back reset, LS lights, RS spike strip. The game's own put Lights on Start, which also pauses, and Reset on RB. A setup of your own in Options → Controllers stays as it is."],
       ["improved", "Gamepads and wheels (Game Settings) is now off by default, as on the NFS2 and NFS3 sites. Turn it on, and Start Game asks for a press on your controller first, so the game always gets it."],
