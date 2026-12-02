@@ -1,6 +1,6 @@
 # NFS4 Web widescreen patch: plan
 
-Branch `widescreen-patch`, staging worktree `~/DEV/nfs4-webgl-staging`, tested on staging.nfs4.xyz.
+Branch `widescreen-patch`, staging worktree `../nfs4-webgl-staging`, tested on staging.nfs4.xyz.
 Read CLAUDE.md (rules, ports, harness) first. Work phase by phase; each phase ends with a native
 check, then a staging check by the user where it says so. Tick the status table as you go and add
 what you found (addresses, surprises) to the phase's **Findings** line, so the next session
@@ -85,7 +85,7 @@ The lifted C has each instruction as a comment (`/* 00453F10 push ebp */`), so
 
 **Done when**: staging serves the current game; baseline frames saved. **Findings** (2026-11-27):
 
-- Staging: server (8085) and tunnel "nfs4-staging" up; https://staging.nfs4.xyz answers with the
+- Staging: server and tunnel up; https://staging.nfs4.xyz answers with the
   password page (401), and with the cookie serves the page (STAGING ribbon), `build-info.json`
   and `game/` through `__dev/game/` (401 without it). A browser run of the game: the user.
 - Baseline: `build/baseline/` (PNGs + README.txt: how each was made). Test configs:

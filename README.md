@@ -199,7 +199,7 @@ How it all fits together: [ARCHITECTURE.md](ARCHITECTURE.md). Public hosting: [d
 | | |
 |---|---|
 | `tools/race.sh DIR SECS` | headless single race by mouse clicks (start-up smoke test) |
-| `tools/nettest.sh SOCK SECS "IN_A" "IN_B"` | two instances in one relay room (`node web/serve.mjs 8095 --relay-tcp build/relay.sock`) |
+| `tools/nettest.sh SOCK SECS "IN_A" "IN_B"` | two instances in one relay room (`node web/serve.mjs <port> --relay-tcp build/relay.sock`) |
 | `RT_CURSOR_ADDR=689510` | scripted `CLICK@x;y` move from the game's real cursor (NFS4 moves it to the focused button itself) |
 | `RT_DUMP_H=H` | headless frame dumps H pixels high, width from the frame's aspect (default 480; `0`: the frame's own size) |
 | `RT_WS_LOG=1` | log the widescreen hooks' arguments (`runtime/widescreen.c`, each distinct call once) |
