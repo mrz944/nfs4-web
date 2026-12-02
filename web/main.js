@@ -967,11 +967,11 @@ function setupTouch(mod, canvas, push, keyIndex) {
 // each one's state goes into the runtime, 8 axes in DIJOYSTATE order (X Y Z Rx Ry Rz slider
 // slider, -1..1), 32 buttons and the hat. So the game's default joystick setup (steer on X, gas
 // and brake on Y) drives at once:
-//   standard pads: X = left stick, Y = brake - gas (the triggers; else the stick), Z = gas,
+//   standard pads: X = left stick, Y = the triggers (pedalY; else the stick), Z = gas,
 //     Rz = brake (to map them apart), Rx/Ry = right stick; buttons A B X Y LB RB Back Start LS RS
 //     LT RT (the d-pad is the hat and the arrow keys, not buttons); Start pauses
 //   wheels: X = the wheel; pedals (axes resting at an end) go 0..1 from rest, the first two also
-//     as Y (brake - gas) and alone as Z / Rz; the rest pass through.
+//     as Y (pedalY) and alone as Z / Rz; the rest pass through.
 // The game only takes the controllers it found at start, and the browser only shows one after a
 // button press: the start page asks for a press and says what it found.
 const PAD_BYTES = 116;
@@ -984,7 +984,10 @@ function padList() {
 }
 const isWheel = (p) => /wheel|racing|driving force|g2[579]\b|g9[02]\b|g923|t150|t248|t300|tmx|t-gt|fanatec|thrustmaster|momo/i.test(p.id);
 const padName = (p) => p.id.replace(/\(.*?\)/g, '').replace(/standard gamepad/i, '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Controller';
-const clamp1 = (v) => (v < -1 ? -1 : v > 1 ? 1 : v);
+// Y (gas up, brake down): the pedals while either is pressed, the brake over the gas (so braking
+// works with the gas held), else the stick, whose up/down a steering thumb moves too and which
+// mustn't take gas away then
+const pedalY = (gas, brake, stick = 0) => (brake > 0.05 ? brake : gas > 0.05 ? -gas : stick);
 function padState(p) {
   const ax = (i) => p.axes[i] || 0;
   const bv = (i) => (p.buttons[i] ? (typeof p.buttons[i].value === 'number' ? p.buttons[i].value : p.buttons[i].pressed ? 1 : 0) : 0);
@@ -993,7 +996,7 @@ function padState(p) {
   const hat = (u, r, d, l) => { const x = r - l, y = d - u; if (!x && !y) return -1; return Math.round(((Math.atan2(x, -y) * 18000 / Math.PI) + 36000) % 36000); };
   if (p.mapping === 'standard') {
     const gas = bv(7), brake = bv(6);
-    axes[0] = ax(0); axes[1] = clamp1(ax(1) + brake - gas); axes[2] = gas; axes[3] = ax(2); axes[4] = ax(3); axes[5] = brake;
+    axes[0] = ax(0); axes[1] = pedalY(gas, brake, ax(1)); axes[2] = gas; axes[3] = ax(2); axes[4] = ax(3); axes[5] = brake;
     // not the d-pad (12-15) or Guide (16): the d-pad reaches the game as the arrow keys (writePads),
     // which move its menus, and as the hat, which a control can be set to (Pov); as buttons it would
     // also be taken as a button when setting a control up with it.
@@ -1009,7 +1012,7 @@ function padState(p) {
   }
   const pedal = (i) => (i === undefined ? 0 : Math.max(0, Math.min(1, (rest[i] - ax(i)) * Math.sign(rest[i]) / 2)));
   axes[0] = ax(0);
-  axes[1] = clamp1(pedal(pedals[1]) - pedal(pedals[0]));
+  axes[1] = pedalY(pedal(pedals[0]), pedal(pedals[1]));
   axes[2] = pedal(pedals[0]); axes[5] = pedal(pedals[1]);
   axes[3] = other[0] !== undefined ? ax(other[0]) : 0; axes[4] = other[1] !== undefined ? ax(other[1]) : 0;
   axes[6] = pedal(pedals[2]); axes[7] = other[2] !== undefined ? ax(other[2]) : 0;
