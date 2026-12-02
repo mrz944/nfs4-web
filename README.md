@@ -162,8 +162,11 @@ mkdir game && cp -r /cd/DATA game/data && cp -r /cd/SAVEDATA game/savedata
 
 ./build.sh game        # lift nfs4.exe, eacsnd.dll, voodoo2a.dll + native Linux build
 ./build-web.sh game    # browser build → web/dist/nfs4.{js,wasm}
-node web/serve.mjs 8084 --game game
+node web/serve.mjs 8080 --game game
 ```
+
+nfs4.xyz and its staging site run as systemd user services, with the NFS2 and NFS3 sites
+([deploy/systemd](deploy/systemd/README.md), [Cloudflare setup](docs/cloudflare.md)).
 
 A CloneCD image (`.img`) can be turned into an ISO with `tools/img2iso.py in.img out.iso`.
 With a Cloudflare TURN key in `build/cloudflare/turn.json` (`{"id": …, "token": …}`, check it with `node tools/turn-check.mjs`), `/__ice` hands the page short-lived TURN credentials for players whose direct links fail.

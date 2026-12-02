@@ -1,0 +1,18 @@
+# Copy to ~/.config/systemd/user/ without .example and replace /ABSOLUTE/PATH/TO with the folder
+# that holds the checkouts (%i is the checkout folder name). See README.md.
+[Unit]
+Description=NFS classics web server (%i)
+PartOf=nfs-classics-web.target
+StartLimitIntervalSec=0
+
+[Service]
+WorkingDirectory=/ABSOLUTE/PATH/TO/%i
+EnvironmentFile=%h/.config/nfs-classics-web/%i.env
+ExecStart=/usr/bin/node web/serve.mjs $ARGS
+SyslogIdentifier=%i
+Restart=always
+RestartSec=3
+TimeoutStopSec=10
+
+[Install]
+WantedBy=nfs-classics-web.target

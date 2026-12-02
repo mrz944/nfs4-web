@@ -1,0 +1,6 @@
+# Copy to ~/.config/systemd/user/ without .example. See README.md.
+[Unit]
+Description=NFS classics web: nfs2se.xyz, nfs3.xyz, nfs4.xyz and their staging sites (servers and tunnels)
+
+[Install]
+WantedBy=default.target

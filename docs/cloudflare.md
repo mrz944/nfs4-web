@@ -1,10 +1,9 @@
 # Public hosting at nfs4.xyz
 
-Cloudflare terminates HTTPS and forwards requests through `cloudflared` to the local server at
-`http://127.0.0.1:8084` (nfs3 keeps 8080). The tunnel carries the page, the WebAssembly build,
-the lobby and the `/net` WebSocket relay. **No game files are served publicly:** the server runs
-without `--game`, so every player picks their own NFS4 folder (with the Modern Patch beta) and
-the page copies it into that browser's private storage. That's also why R2 isn't used.
+Cloudflare terminates HTTPS and forwards requests through `cloudflared` to the local server
+on its port (set in `~/.config/nfs-classics-web/<checkout>.env`). The tunnel carries the page, the WebAssembly
+build, the lobby and the `/net` WebSocket relay. The server runs without `--game`: the game files
+come from R2 (`docs/r2.md`, `web/game-source.json`), never from this machine.
 
 ## What is set up on this host
 
@@ -13,26 +12,27 @@ the page copies it into that browser's private storage. That's also why R2 isn't
 | Tunnel | `nfs4-web`, UUID `d2d5e212-767d-437c-9f3f-901e6b295452` |
 | Config / credentials | `build/cloudflare/config.yml`, `build/cloudflare/credentials.json` (git-ignored, keep them) |
 | Login for the nfs4.xyz zone | `build/cloudflare/home/.cloudflared/cert.pem` (separate from the nfs3 one in `~/.cloudflared`) |
-| cloudflared | `build/bin/cloudflared`, official release 2026.10.7 (own copy; OpenSnitch needs an allow rule for this path) |
+| cloudflared | `build/bin/cloudflared`, official release 2026.10.7 (own copy) for setup; the tunnels run `~/.local/bin/cloudflared`. OpenSnitch needs an allow rule for these paths |
 
-Nothing runs as a service; start both by hand, in two terminals, from the repository root:
+The server and the tunnel run as systemd user services, with the other games' sites and the
+staging sites: `deploy/systemd/README.md` (ports, commands, a new host). In short:
 
 ```sh
-node web/serve.mjs 8084
-build/bin/cloudflared tunnel --no-autoupdate --config build/cloudflare/config.yml run
+systemctl --user restart nfs-classics-web@nfs4-webgl          # after ./build-web.sh or server changes
+journalctl --user -u nfs-classics-web@nfs4-webgl -f           # its output
 ```
-
-Restart the first after `./build-web.sh` or page changes.
 
 ## Staging (staging.nfs4.xyz)
 
-A test site for a branch, from a git worktree of this repository (`~/DEV/nfs4-webgl-staging`):
-its own tunnel `nfs4-staging`, port 8085 and its own data in that worktree's `build/`, apart from
-production. `tools/staging.sh` (run in the worktree) does the setup (reflink copies of `game/`,
-`gen/`, `.venv/`, `web/dist`), `tunnel-setup` (tunnel + DNS, with the nfs4.xyz login above),
-`server`, `tunnel` and `password`. `serve.mjs --staging` puts a password page in front of
-everything (always when it serves the game files itself), a STAGING ribbon on the page, noindex
-and private caching; without `--staging` the server is unchanged.
+A test site for a branch, from a git worktree of this repository (`../nfs4-webgl-staging`):
+its own tunnel `nfs4-staging`, its own port and its own data in that worktree's `build/`, apart from
+production, run by `nfs-classics-web@nfs4-webgl-staging` and its tunnel service. `tools/staging.sh`
+(run in the worktree) does the setup (reflink copies of `game/`, `gen/`, `.venv/`, `web/dist`,
+and production's `web/game-source.json`), `tunnel-setup` (tunnel + DNS, with the nfs4.xyz login
+above) and `password`. `serve.mjs --staging` puts a password page in front of everything (unless
+`--open`), a STAGING ribbon on the page, noindex and private caching; without `--staging` the
+server is unchanged. Staging takes the game files from R2 like the site; a branch that changes
+them serves its own `game/` (`--game game`), and then always behind the password.
 
 ## DNS (one time)
 

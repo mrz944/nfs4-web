@@ -1,0 +1,19 @@
+# Copy to ~/.config/systemd/user/ without .example and replace /ABSOLUTE/PATH/TO with the folder
+# that holds the checkouts (%i is the checkout folder name). See README.md.
+[Unit]
+Description=NFS classics web Cloudflare tunnel (%i)
+PartOf=nfs-classics-web.target
+Wants=nfs-classics-web@%i.service
+After=nfs-classics-web@%i.service
+StartLimitIntervalSec=0
+
+[Service]
+WorkingDirectory=/ABSOLUTE/PATH/TO/%i
+ExecStart=%h/.local/bin/cloudflared tunnel --no-autoupdate --config build/cloudflare/config.yml run
+SyslogIdentifier=tunnel-%i
+Restart=always
+RestartSec=5
+TimeoutStopSec=15
+
+[Install]
+WantedBy=nfs-classics-web.target
