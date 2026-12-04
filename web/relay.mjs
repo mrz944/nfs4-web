@@ -46,6 +46,11 @@ const leet = (s) => s.toLowerCase().replace(/[0@]/g, 'o').replace(/[1!|]/g, 'i')
 export const cleanName = (v) => String(v ?? '').replace(/[^A-Za-z0-9 ._!-]/g, '').replace(/\s+/g, ' ').trim().slice(0, NAME_MAX);
 export const badName = (n) => { const l = leet(n); return BANNED.some((b) => l.includes(b)); };
 const build = (v) => String(v ?? '').replace(/[^\w.:-]/g, '').slice(0, 80);
+// the game builds this server has served (serve.mjs: web/dist/build-info.json, as the page makes
+// its build tag): rooms are only for them, so other programs can't use the lobby and relay.
+// Builds served before a restart are forgotten: their pages are told to reload.
+const served = new Set();
+export function servedBuild(b) { b = build(b); if (b && !served.has(b)) { served.add(b); console.log(`[relay] serving build ${b}`); } }
 
 // Players (players.mjs, set by serve.mjs): a member who sends the page's player key (k) plays
 // as that player: its name, and its id (p) in the logs. A name another player owns is refused,
@@ -104,11 +109,16 @@ export function clientCountry(req) {
   const c = String(h || '').toUpperCase();
   return /^[A-Z]{2}$/.test(c) && c !== 'XX' && c !== 'T1' ? c : '';
 }
-// Browser requests from another site's page: refused (non-browser clients send no Origin).
-export function foreignOrigin(req) {
+// The servers are for this site's own page only: a browser on this site. Other sites' pages and
+// other programs (another port of the game, a script) are refused. A browser sends Origin with
+// every WebSocket and POST, and Sec-Fetch-Site: same-origin with the page's own other requests.
+// Headers can be copied, so this keeps out programs that don't pretend to be the page; the relay's
+// build check (servedBuild) also keeps out games that aren't the one this site serves.
+export function notOurPage(req, { ws = false } = {}) {
+  if (!/^Mozilla\/\d/.test(req.headers['user-agent'] || '')) return true;
   const o = req.headers.origin;
-  if (!o || o === 'null') return !!o;
-  try { return new URL(o).host !== req.headers.host; } catch { return true; }
+  if (o) { try { return new URL(o).host !== req.headers.host; } catch { return true; } }
+  return ws || req.headers['sec-fetch-site'] !== 'same-origin';
 }
 
 const clean = (v, n) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, n);
@@ -159,6 +169,7 @@ class Client {
     this.token = null; this.gameSince = 0; this.bin = null; this.binFor = null; this.binClient = null;
     this.awayTimer = null; this.opened = Date.now();
     this.bucket = LIMIT.textBurst; this.bucketT = Date.now(); this.badPw = 0;
+    this.native = false;                         // a native test build on the raw TCP listener (no build check)
   }
   // false when the client sends JSON faster than LIMIT allows (far over: the socket is closed)
   allow() {
@@ -205,6 +216,8 @@ class Client {
     if (m.t === 'list') {
       watchers.add(this);
       this.json({ t: 'rooms', rooms: [...rooms.values()].filter((r) => r.listed).map(roomInfo) });
+    } else if ((m.t === 'create' || m.t === 'hello') && !this.id && !this.native && served.size && !served.has(build(m.build))) {
+      this.fail('version', 'This page runs another version of the game. Reload the page to update.');
     } else if ((m.t === 'create' || m.t === 'hello') && !this.id && badName(cleanName(m.name))) {
       this.fail('name', 'Please pick another name.');
     } else if ((m.t === 'create' || m.t === 'hello') && !this.id && !this.who(m)) {
@@ -337,7 +350,7 @@ export function handleUpgrade(req, socket) {
   const key = req.headers['sec-websocket-key'];
   if (!key || (req.headers.upgrade || '').toLowerCase() !== 'websocket') { socket.destroy(); return; }
   const ip = clientIp(req);
-  if (foreignOrigin(req) || clientCount >= LIMIT.clients || (perIp.get(ip) || 0) >= LIMIT.perIp) {
+  if (notOurPage(req, { ws: true }) || clientCount >= LIMIT.clients || (perIp.get(ip) || 0) >= LIMIT.perIp) {
     socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n'); return;
   }
   clientCount++; perIp.set(ip, (perIp.get(ip) || 0) + 1);
@@ -414,6 +427,7 @@ export function listenRaw(port, host = '127.0.0.1') {
     sock.setNoDelay(true);
     const send = (kind, body) => { const h = Buffer.alloc(5); h.writeUInt32LE(body.length + 1, 0); h[4] = kind; if (!sock.destroyed) sock.write(Buffer.concat([h, body])); };
     const client = new Client((s) => send(0, Buffer.from(s)), (b) => send(1, b), () => sock.destroy(), 'native:' + (sock.remotePort || 'unix'));
+    client.native = true;
     let acc = Buffer.alloc(0);
     sock.on('data', (d) => {
       acc = Buffer.concat([acc, d]);

@@ -26,7 +26,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { appendFileSync, mkdirSync, readFileSync, unwatchFile, watchFile } from 'node:fs';
 import { join } from 'node:path';
-import { badName, cleanName, clientIp, foreignOrigin } from './relay.mjs';
+import { badName, cleanName, clientIp, notOurPage } from './relay.mjs';
 
 export const HOLD_MS = 7 * 864e5, NAME_CHANGES = 3;
 export const TOKEN = /^[0-9a-f]{64}$/;
@@ -164,7 +164,7 @@ export function createPlayers(dir, { now = Date.now, watch = true } = {}) {
   }
   const ERR = { taken: 409, bad: 400, limit: 429, busy: 429, unknown: 404 };
   function handle(req, res, url) {
-    if (foreignOrigin(req)) { res.writeHead(403).end(); req.resume(); return; }
+    if (notOurPage(req)) { res.writeHead(403).end(); req.resume(); return; }
     const ip = clientIp(req);
     if (req.method === 'GET' && url.pathname === '/__name') { reply(res, 200, (({ state, owner }) => ({ state, owner }))(nameState(url.searchParams.get('n')))); return; }
     if (req.method !== 'POST') { res.writeHead(405).end(); req.resume(); return; }

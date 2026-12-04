@@ -18,7 +18,7 @@
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { clientIp, foreignOrigin } from './relay.mjs';
+import { clientIp, notOurPage } from './relay.mjs';
 import { TOKEN } from './players.mjs';
 
 export const CONFIG_SIZE = 0x18a4, MAX_SIZE = 8 << 20;
@@ -50,7 +50,7 @@ export function createReplays(dir, { players, laps }) {
     res.end(JSON.stringify(o));
   }
   function handlePost(req, res, url) {
-    if (foreignOrigin(req)) { res.writeHead(403).end(); req.resume(); return; }
+    if (notOurPage(req)) { res.writeHead(403).end(); req.resume(); return; }
     const ip = clientIp(req), hour = Math.floor(Date.now() / 3600e3), c = recent.get(ip);
     if (c && c[1] === hour && c[0] >= PER_HOUR) { req.resume(); send(res, 429, { error: 'busy' }); return; }
     if (recent.size > 10000) recent.clear();

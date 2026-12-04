@@ -20,7 +20,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { appendFileSync, createReadStream, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { clientIp, foreignOrigin, handleUpgrade, listenRaw, liveSummary, onRoomCreated, roomStats, setPlayers, setPlayLog } from './relay.mjs';
+import { clientIp, notOurPage, handleUpgrade, listenRaw, liveSummary, onRoomCreated, servedBuild, roomStats, setPlayers, setPlayLog } from './relay.mjs';
 import { createPush, dailyRace } from './push.mjs';
 import { createAnalytics } from './analytics.mjs';
 import { createPlayers, foldName } from './players.mjs';
@@ -75,7 +75,7 @@ const newLogs = new Map();                                  // address -> [count
 const printable = (l) => l.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '?');   // no terminal escapes from players
 function clientLog(req, res) {
   const sid = (new URL(req.url, 'http://x').searchParams.get('s') || '').replace(/[^a-z0-9-]/gi, '').slice(0, 40);
-  if (foreignOrigin(req)) { res.writeHead(403).end(); req.resume(); return; }
+  if (notOurPage(req)) { res.writeHead(403).end(); req.resume(); return; }
   let body = '';
   req.setEncoding('utf8');
   req.on('data', (d) => { body += d; if (body.length > 1 << 20) req.destroy(); });
@@ -294,7 +294,7 @@ async function iceServers() {
   return iceCache.pending;
 }
 async function ice(req, res) {
-  if (foreignOrigin(req)) { res.writeHead(403).end(); return; }
+  if (notOurPage(req)) { res.writeHead(403).end(); return; }
   const servers = await iceServers();
   res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'private, max-age=600', 'Cross-Origin-Resource-Policy': 'same-origin' });
   res.end(JSON.stringify({ iceServers: servers || [], turn: !!servers }));
@@ -314,7 +314,7 @@ const server = createServer((req, res) => {
   try { url = new URL(req.url, 'http://x'); } catch { res.writeHead(400).end('bad request'); return; }
   if (staging) { res.setHeader('X-Robots-Tag', 'noindex, nofollow'); if (closed && !stagingGate(req, res, url)) return; }
   if (req.method === 'POST' && url.pathname === '/__event') {
-    if (foreignOrigin(req)) { res.writeHead(403).end(); req.resume(); return; }
+    if (notOurPage(req)) { res.writeHead(403).end(); req.resume(); return; }
     analytics.handleEvent(req, res); return;
   }
   if (url.pathname === '/__stats') { if (statsAllowed(req, res)) analytics.handleStats(req, res, roomStats, playersStats); return; }
@@ -327,7 +327,7 @@ const server = createServer((req, res) => {
   if (url.pathname === '/__live') { live(res); return; }
   if (url.pathname === '/__ice') { ice(req, res); return; }
   if (url.pathname.startsWith('/__push/')) {
-    if (req.method === 'POST' && foreignOrigin(req)) { res.writeHead(403).end(); req.resume(); return; }
+    if (req.method === 'POST' && notOurPage(req)) { res.writeHead(403).end(); req.resume(); return; }
     push.handle(req, res, url.pathname.slice(1)); return;
   }
   let decoded;
@@ -379,8 +379,14 @@ const server = createServer((req, res) => {
   if (rewrite) { res.end(body); return; }
   createReadStream(file).on('error', () => res.destroy()).pipe(res);
 });
-// online play: WebSocket lobby/relay at /net (see relay.mjs)
+// online play: WebSocket lobby/relay at /net (see relay.mjs); rooms only for the game build the page
+// is served (relay.mjs servedBuild, the tag the page makes from it)
+function readBuild() {
+  try { const b = JSON.parse(readFileSync(join(root, 'dist', 'build-info.json'), 'utf8')); servedBuild(`${b.built || ''}:${(b.exe_sha256 || '').slice(0, 8)}`); } catch {}
+}
+readBuild();
 server.on('upgrade', (req, sock) => {
+  readBuild();
   let path = ''; try { path = new URL(req.url, 'http://x').pathname; } catch {}
   if (closed && !stagingIn(req)) { sock.destroy(); return; }
   if (path === '/net') handleUpgrade(req, sock); else sock.destroy();
