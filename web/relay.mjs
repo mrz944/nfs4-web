@@ -46,11 +46,24 @@ const leet = (s) => s.toLowerCase().replace(/[0@]/g, 'o').replace(/[1!|]/g, 'i')
 export const cleanName = (v) => String(v ?? '').replace(/[^A-Za-z0-9 ._!-]/g, '').replace(/\s+/g, ' ').trim().slice(0, NAME_MAX);
 export const badName = (n) => { const l = leet(n); return BANNED.some((b) => l.includes(b)); };
 const build = (v) => String(v ?? '').replace(/[^\w.:-]/g, '').slice(0, 80);
-// the game builds this server has served (serve.mjs: web/dist/build-info.json, as the page makes
-// its build tag): rooms are only for them, so other programs can't use the lobby and relay.
-// Builds served before a restart are forgotten: their pages are told to reload.
-const served = new Set();
-export function servedBuild(b) { b = build(b); if (b && !served.has(b)) { served.add(b); console.log(`[relay] serving build ${b}`); } }
+// The game build this server serves (serve.mjs: web/dist/build-info.json, as the page makes its
+// build tag): rooms are only for it, so other programs can't use the lobby and relay. A page
+// loaded before a rebuild keeps its build for LIMIT.oldBuildMs after it was replaced (and until a
+// restart); with no build known (build-info.json missing or unreadable) nobody gets a room.
+let current = '';
+const replaced = new Map();                        // build -> when it was replaced
+export function servedBuild(b) {
+  b = build(b);
+  if (!b || b === current) return;
+  if (current) replaced.set(current, Date.now());
+  replaced.delete(b); current = b;
+  console.log(`[relay] serving build ${b}`);
+}
+function buildServed(b) {
+  if (b === current) return true;
+  const t = replaced.get(b);
+  return t !== undefined && Date.now() - t < LIMIT.oldBuildMs;
+}
 
 // Players (players.mjs, set by serve.mjs): a member who sends the page's player key (k) plays
 // as that player: its name, and its id (p) in the logs. A name another player owns is refused,
@@ -77,6 +90,7 @@ const tokens = new Map();          // token -> Client, for the network worker's 
 
 // Limits: one misbehaving or hostile client must not take the server (or this computer) down.
 export const LIMIT = {               // (exported for tests)
+  oldBuildMs: 6 * 3600e3,         // a page from before a rebuild keeps its room access this long
   clients: 1000,          // open sockets in all
   perIp: 24,              // open sockets from one address (a player uses 2: page + network worker)
   rooms: 300,
@@ -111,14 +125,18 @@ export function clientCountry(req) {
 }
 // The servers are for this site's own page only: a browser on this site. Other sites' pages and
 // other programs (another port of the game, a script) are refused. A browser sends Origin with
-// every WebSocket and POST, and Sec-Fetch-Site: same-origin with the page's own other requests.
+// every WebSocket and POST, and Sec-Fetch-Site: same-origin with the page's own GETs (browsers
+// from before fetch metadata, like Safari before 16.4, send neither on a GET: let through).
 // Headers can be copied, so this keeps out programs that don't pretend to be the page; the relay's
 // build check (servedBuild) also keeps out games that aren't the one this site serves.
 export function notOurPage(req, { ws = false } = {}) {
   if (!/^Mozilla\/\d/.test(req.headers['user-agent'] || '')) return true;
   const o = req.headers.origin;
   if (o) { try { return new URL(o).host !== req.headers.host; } catch { return true; } }
-  return ws || req.headers['sec-fetch-site'] !== 'same-origin';
+  if (ws) return true;
+  const site = req.headers['sec-fetch-site'];
+  if (site) return site !== 'same-origin';
+  return req.method !== 'GET' && req.method !== 'HEAD';
 }
 
 const clean = (v, n) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, n);
@@ -216,7 +234,9 @@ class Client {
     if (m.t === 'list') {
       watchers.add(this);
       this.json({ t: 'rooms', rooms: [...rooms.values()].filter((r) => r.listed).map(roomInfo) });
-    } else if ((m.t === 'create' || m.t === 'hello') && !this.id && !this.native && served.size && !served.has(build(m.build))) {
+    } else if ((m.t === 'create' || m.t === 'hello') && !this.id && !this.native && !current) {
+      this.fail('busy', 'The server can\'t check the game version right now. Try again in a few minutes.');
+    } else if ((m.t === 'create' || m.t === 'hello') && !this.id && !this.native && !buildServed(build(m.build))) {
       this.fail('version', 'This page runs another version of the game. Reload the page to update.');
     } else if ((m.t === 'create' || m.t === 'hello') && !this.id && badName(cleanName(m.name))) {
       this.fail('name', 'Please pick another name.');
