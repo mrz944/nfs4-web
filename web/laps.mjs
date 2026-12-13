@@ -56,6 +56,10 @@ export const HIDE = { assists: 1, tuned: 2, gears: 4, instant: 8, weather: 16, m
 const STOCK = HIDE.assists | HIDE.tuned | HIDE.gears;                  // the Stock board: Open without these
 const AIDS = 1 | 2 | 4;                // assists that count (as bits): braking, collision recovery, traction
 const ASSISTS_SINCE = '2026-12-12T00:00:00Z';   // NFS4 Web: the first builds that send their laps' assists (lap b; runtime/game.c)
+// NFS4's replays.mjs can't read the car's setup from a replay yet (replayCar), so a lap's replay
+// doesn't make its assists known: only its build does. (Setups recorded from replays before
+// 2026-12-13 say flags 0 for every race, and are ignored for the same reason.)
+const REPLAYS_TELL_CAR = false;
 // a car's tuning as laps carry it: 7 sliders, -100..100 % from the game's default
 export const okAssists = (as) => Number.isInteger(as) && as >= 1 && as <= 31;
 export const okTuning = (tu) => Array.isArray(tu) && tu.length === 7 && tu.every((v) => Number.isInteger(v) && v >= -100 && v <= 100);
@@ -154,12 +158,12 @@ export function createLaps(dir, players) {
   // the lap's own flags, and what its race's replay adds: a cheat code, a tuned car (the game's
   // tuning is in every replay), driving assists, the gearbox when the lap doesn't say (replays don't tell the
   // smarter automatic from the game's: laps driven with it always said so)
-  const setupOf = (r) => (r.race && setups.get(r.race)) || null;
+  const setupOf = (r) => (REPLAYS_TELL_CAR && r.race && setups.get(r.race)) || null;
   const flagsOf = (r) => { const s = setupOf(r); return r.f | (r.race && cheats.has(r.race) ? FLAG.cheat : 0) | (s ? (s.f & (FLAG.tuned | FLAG.assists)) | (r.f & GEARBOX ? 0 : s.f & GEARBOX) : 0); };
   const tuningOf = (r) => (r.f & FLAG.tuned && r.tu) || setupOf(r)?.tu || null;
   const assistsOf = (r) => (r.f & FLAG.assists ? r.as | 0 : 0) | (setupOf(r)?.as | 0);
   // its assists are known: sent with it, or its race's replay was read (replays.mjs, lap-cars.mjs)
-  const assistsKnown = (r) => String(r.b || '') >= ASSISTS_SINCE || hasRp(r) || (!!r.race && setups.has(r.race));
+  const assistsKnown = (r) => String(r.b || '') >= ASSISTS_SINCE || (REPLAYS_TELL_CAR && (hasRp(r) || (!!r.race && setups.has(r.race))));
   // what the Open board's filters see in a lap (HIDE bits)
   const kindOf = (r, f) => ((assistsOf(r) & AIDS) || !assistsKnown(r) ? HIDE.assists : 0) | (f & FLAG.tuned ? HIDE.tuned : 0)
     | (f & FLAG.gears ? HIDE.gears : 0) | (f & FLAG.instant ? HIDE.instant : 0) | (f & FLAG.weather ? HIDE.weather : 0) | (f & FLAG.mirrored ? HIDE.mirrored : 0);

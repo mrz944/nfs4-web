@@ -28,10 +28,11 @@ const AT = { track: 0x10e0, laps: 0x10e8, backward: 0x10ec, mirrored: 0x10f0, ni
 const FLAG = { backward: 1, mirrored: 2, night: 4, weather: 8 };
 // NFS3 Web reads the cheat codes, player 1's gearbox, Car Tuning and driving assists from its
 // replay's config copy. NFS4's places in the settings block aren't mapped yet
-// (docs/online-lobby-plan.md, P1): until then a replay says nothing about them.
+// (docs/online-lobby-plan.md, P1): until then a replay says nothing about them (replayCar null,
+// and laps.mjs REPLAYS_TELL_CAR false).
 export const CHEAT_AT = 0, CHEATS_UNFAIR = 0;
 export const cheatNames = () => '';
-export function replayCar() { return { f: 0 }; }
+export function replayCar() { return null; }
 export function withGears(buf) { return buf; }
 const PER_HOUR = 30;
 const ID = /^[a-z0-9]{8,16}$/;
@@ -89,7 +90,7 @@ export function createReplays(dir, { players, laps }) {
       }
       // the car's gearbox, tuning and driving assists, for laps from a build that didn't send them
       // (laps.mjs); laps that sent their tuning sent the rest but (before 2026-12-09) the assists
-      const car = replayCar(buf), set = own.some((l) => l.tu) ? (car.as ? { f: 2048, as: car.as } : null) : car;
+      const car = replayCar(buf), set = !car ? null : own.some((l) => l.tu) ? (car.as ? { f: 2048, as: car.as } : null) : car;
       if (set && laps.carSetup(race, set)) console.log(`[replays] ${pl.n} (${pl.p}): race ${race}, car setup from the replay: flags ${set.f}${set.tu ? `, tuning ${set.tu.join(' ')}` : ''}${set.as ? `, assists ${set.as}` : ''}`);
       if (have.has(race)) { send(res, 200, { ok: true, had: true }); return; }
       try {
