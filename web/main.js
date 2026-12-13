@@ -490,8 +490,9 @@ const patchIni = (t, movies = false) => iniSet(iniSet(iniSet(t, 'ThrashDriver', 
 // Game Settings on the start page, kept in this browser (localStorage nfs4.settings) and used
 // when the game starts: intro movies (nfs4.ini NoMovies), fullscreen, the fps counter, the
 // resolutions the game offers (RT_SCREEN, glide.c), the render scale (gpu.c), controllers,
-// volume and the touch controls (setupTouch: steering, size, side; on phones and tablets only).
-const SETTINGS_DEFAULT = { fullscreen: false, fps: false, movies: false, pads: false, screen: 'auto', quality: 'auto', volume: 100,
+// volume, the touch controls (setupTouch: steering, size, side; on phones and tablets only), and
+// everything unlocked (game.c; RT_LOCKED=1 when off).
+const SETTINGS_DEFAULT = { fullscreen: false, fps: false, movies: false, unlock: true, pads: false, screen: 'auto', quality: 'auto', volume: 100,
   touchSteer: 'buttons', touchSize: 'auto', touchSwap: false };
 const settings = { ...SETTINGS_DEFAULT };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('nfs4.settings') || '{}')); } catch {}
@@ -1374,7 +1375,7 @@ async function start() {
       log('ERROR game exited, code', code); track('error', { kind: 'exit', msg: 'code ' + code }); gameStopped('The game closed itself (see the log). Reload the page to start again.');
     },
     // the screen in pixels, landscape: the game offers the resolutions that fit (glide.c)
-    arguments: ['/opfs/nfs4', `RT_SCREEN=${settings.screen === 'auto' ? screenPixels() : settings.screen}`],
+    arguments: ['/opfs/nfs4', `RT_SCREEN=${settings.screen === 'auto' ? screenPixels() : settings.screen}`, ...(settings.unlock ? [] : ['RT_LOCKED=1'])],
     // controllers before the game looks for them (it does once, right at start)
     preRun: [(m) => { try { writePads(m); } catch {} }],
     print: (t) => console.log(t),

@@ -26,7 +26,18 @@
  * RT_AUTOPILOT=1 (native tests only): the first human's car is driven by the game's AI (its
  * control routine and kind), so a scripted race finishes with real laps. Its replay has no
  * recording: the human control routine is what records the player's car.
- */
+ *
+ * Everything unlocked from the start (the start page's setting, on unless RT_LOCKED=1): the bonus
+ * cars and the tracks a new player has to win. Both are in the settings block, which the game
+ * loads from and saves to savedata (config.dat):
+ *   0x7c480c (+0xc08) the bonus cars won: a car record with bit 0 of +0x378 and a serial (+0x31c)
+ *     below 50 is offered greyed out (0x4737a0) unless its bit here is set: serial 41 the Bonus
+ *     Camaro (bit 0), 42 the Bonus 911 (1), 39 La Niña (2), 20 the Pursuit Camaro (3), 36 the
+ *     Pursuit Diablo (4), 49 the Pursuit La Niña (5). The game's own cheat sets all six (0x4a0389).
+ *   0x7c4810 (+0xc0c) the tracks: 0..6 always offered, 7..18 when their bit is set (0x493a74).
+ *     The tracks cheat sets all bits (0x4a03b1).
+ * Setting them every frame covers a fresh save and the load from config.dat; once the game has
+ * saved them, they stay. */
 #include "rt.h"
 #include <string.h>
 #include <strings.h>
@@ -178,7 +189,18 @@ static void pad_controls(void) {
     done = 1;
 }
 
+#define BONUS_CARS 0x7c480cu
+#define TRACKS_WON 0x7c4810u
+static void unlock_all(void) {
+    static int locked = -1;
+    if (locked < 0) { const char *e = getenv("RT_LOCKED"); locked = e && atoi(e); if (!locked) rt_log("game: everything unlocked (bonus cars and tracks)"); }
+    if (locked) return;
+    if ((RD32(BONUS_CARS) & 0x3f) != 0x3f) WR32(BONUS_CARS, RD32(BONUS_CARS) | 0x3f);
+    if ((RD32(TRACKS_WON) & 0x7ffff) != 0x7ffff) WR32(TRACKS_WON, RD32(TRACKS_WON) | 0x7ffff);
+}
+
 void game_frame(void) {
+    unlock_all();
     pad_controls();
     autopilot();
     lap_watch();
