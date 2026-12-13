@@ -162,7 +162,8 @@ static GLuint prog, prog_blit, vbo, vao, quad_vao, quad_vbo, fog_tex, ovl_tex, d
 static GLuint fbo, fbo_color, fbo_depth; static int fbo_w, fbo_h;
 static GLuint gltex[GPU_MAX_TEX]; static uint32_t gltex_ver[GPU_MAX_TEX];
 static uint32_t gltex_par[GPU_MAX_TEX];  /* filter/wrap last set on each texture (+1), to skip repeats */
-static int max_scale = 4;               /* upper limit for the integer render scale (rt_gpu_set_max_scale) */
+static float max_scale = 4;             /* upper limit for the render scale (rt_gpu_set_max_scale): 1-4 in
+                                          * whole steps, or 0.5-1 when the GPU can't keep up even at 1x (as NFS3 Web) */
 static GFrame *shown;
 static GLint u_res, u_has_tex, u_cc, u_ac, u_tc, u_inv, u_const, u_fogc, u_chroma, u_atest, u_aref, u_fog_on, u_chroma_on;
 static GLint ub_swz, ub_rect, ub_key;
@@ -344,11 +345,13 @@ static void color4(GLint loc, uint32_t argb) {
     glUniform4f(loc, (float)((argb >> 16) & 255) / 255.f, (float)((argb >> 8) & 255) / 255.f, (float)(argb & 255) / 255.f, (float)(argb >> 24) / 255.f);
 }
 
-static int scale;
+static float scale = 1;                 /* the frame's pixels per game pixel (under 1: drawn smaller) */
+static int scaled(int v) { return (int)((float)v * scale + 0.5f); }
 static void scissor(const int16_t *clip, int fh) {
     int x0 = clip[0], y0 = clip[1], x1 = clip[2], y1 = clip[3];
     if (x1 < x0) x1 = x0; if (y1 < y0) y1 = y0;
-    glScissor(x0 * scale, (fh - y1) * scale, (x1 - x0) * scale, (y1 - y0) * scale);
+    int sx = scaled(x0), sy = scaled(fh - y1);
+    glScissor(sx, sy, scaled(x1) - sx, scaled(fh - y0) - sy);
 }
 
 static void apply_state(const GState *s, const GFrame *f) {
@@ -394,9 +397,9 @@ static void draw_quad_tex(GLuint t, float x0, float y0, float x1, float y1, int 
 }
 
 static void render_frame(GFrame *f) {
-    ensure_fbo(f->w * scale, f->h * scale);
+    ensure_fbo(scaled(f->w), scaled(f->h));
     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-    glViewport(0, 0, f->w * scale, f->h * scale);
+    glViewport(0, 0, scaled(f->w), scaled(f->h));
     glEnable(GL_SCISSOR_TEST);
     glBindVertexArray(vao);
     glBindBuffer(GL_ARRAY_BUFFER, vbo);
@@ -484,8 +487,8 @@ int gpu_render(int out_w, int out_h) {
         pthread_mutex_unlock(&dd_mu);
     } else {
         src_w = shown->w; src_h = shown->h;
-        int s = out_h / src_h; if (s > max_scale) s = max_scale; if (s < 1) s = 1;
-        scale = s;
+        int s = out_h / src_h; if (s < 1) s = 1;              /* whole steps up to the canvas, */
+        scale = (float)s > max_scale ? (max_scale >= 1 ? (float)(int)max_scale : max_scale) : (float)s;   /* or less */
         if (fresh || !fbo) render_frame(shown);
     }
 
@@ -508,7 +511,7 @@ int gpu_render(int out_w, int out_h) {
 
 #if defined(__EMSCRIPTEN__)
 /* the page lowers this when the GPU can't keep up (main.js, perf log) */
-EMSCRIPTEN_KEEPALIVE void rt_gpu_set_max_scale(int s) { max_scale = s < 1 ? 1 : s > 4 ? 4 : s; }
+EMSCRIPTEN_KEEPALIVE void rt_gpu_set_max_scale(double s) { max_scale = s < 0.5 ? 0.5f : s > 4 ? 4.f : (float)s; }
 /* [published, replaced, wait ms, scale, fbo w, fbo h]: counters are totals since start */
 EMSCRIPTEN_KEEPALIVE double *rt_gpu_stats(void) {
     static double out[6];

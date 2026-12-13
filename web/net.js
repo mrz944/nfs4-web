@@ -77,11 +77,16 @@ export class Net extends EventTarget {
     this.rooms = [];             // room browser
     this.waiting = null;         // pending create/join: { resolve, reject }
     this.build = '';             // the page's game build: rooms only take members of their own build
+    this.buildError = null;      // ...or why there is none (setBuild / noBuild, from the page's build-info.json)
+    this.buildWaiters = [];      // room requests made before it was known
+    this.pending = null;         // the room request on its way: { key, promise }
     this.token = null;           // lets the network worker's socket speak for us (relay.mjs attach)
     this.useWorker = false;      // the network worker (net-worker.js) carries the packets, see startWorker()
     this.worker = null; this.workerOn = false; this.workerRelay = false; this.canTransfer = null;
+    this.load = { out: 0, in: 0, ms: 0 };   // the page's own packet work, for the lag log (pageLoad)
     this.ice = ICE; this.iceAt = 0; this.turn = false;
     this.player = null;          // () => Promise<{k, s}>: the page's player key (players.mjs), sent with create/hello
+    this.lobby = null;           // the room as the race's lobby (lobby.mjs): race, members' cars and Ready, chat, phase
   }
   // the ICE servers for new links, refreshed now and then (the TURN credentials are short-lived)
   fetchIce() {
@@ -160,6 +165,7 @@ export class Net extends EventTarget {
     clearTimeout(this.resumeTimer);
     const away = Date.now() - this.lostAt;
     this.lostAt = 0; this.token = m.token; this.info = m.info;
+    this.setLobby(m.lobby);
     this.worker?.postMessage({ token: m.token });
     // whoever came or went meanwhile (their messages to us were lost): new ones go through the
     // relay until they call us again, gone ones are dropped
@@ -170,14 +176,30 @@ export class Net extends EventTarget {
       if (q) q.state = p.state; else { this.addPeer(p.id, p.name, false, p.state, p.cc); this.emit('log', `${p.name} joined the room`); }
     }
     if (this.state) this.send({ t: 'state', state: this.state });
+    // the autopilot's word while we were away was lost: again, if the room still has that launch
+    // with us in it and doesn't know it yet
+    const a = this.autoMine, l = this.lobby?.launch;
+    if (a?.launch && l?.id === a.launch && l.seats.includes(this.id) && this.lobby.members[this.id]?.auto !== a.state) this.setAuto(a.state, a.launch);
     this.emit('log', `reconnected to the online server after ${(away / 1000).toFixed(1)} s`);
     this.emit('status');
+    this.checkLaunch();                          // a launch while we were away
+  }
+  // A launch (lobby.mjs) this page hasn't acted on: once, whether a live phase message brought it
+  // or the room as a resume gave it back. One that is already racing is past joining.
+  checkLaunch() {
+    const l = this.lobby?.launch;
+    if (!l || l.id === this.launchSeen) return;
+    this.launchSeen = l.id;
+    if (this.lobby.phase !== 'launch') return;
+    this.emit(l.seats.includes(this.id) ? 'launch' : 'launch-other', l);
   }
   onMessage(m) {
-    if (m.t === 'rooms') { this.rooms = m.rooms; this.emit('rooms', m.rooms); }
+    if (m.t === 'rooms') { if (typeof m.cc === 'string' && !this.id) this.cc = m.cc; this.rooms = m.rooms; this.emit('rooms', m.rooms); }
     else if (m.t === 'welcome' && m.resumed) this.onResumed(m);
     else if (m.t === 'welcome') {
       this.id = m.id; this.room = m.room; this.info = m.info; this.token = m.token; this.cc = m.cc || '';
+      this.launchSeen = m.lobby?.launch?.id;     // new in the room: a launch going on isn't ours
+      this.setLobby(m.lobby);
       for (const p of m.peers) this.addPeer(p.id, p.name, true, p.state, p.cc);   // we are the newcomer: we call them
       this.emit('status');
       this.waiting?.resolve(m); this.waiting = null;
@@ -185,8 +207,19 @@ export class Net extends EventTarget {
       clearTimeout(this.resumeTimer); this.lostAt = 0; this.emit('log', 'disconnected from the online server (our place in the room was gone)');
       this.dropRoom(); this.emit('disconnected');
     } else if (m.t === 'error') { const e = new Error(m.error); e.code = m.code; this.waiting?.reject(e); this.waiting = null; }
-    else if (m.t === 'join') { this.addPeer(m.id, m.name, false, 'lobby', m.cc); this.emit('log', `${m.name} joined the room`); this.emit('status'); }
-    else if (m.t === 'leave') { const p = this.peers.get(m.id); if (p) { this.closePeer(m.id); this.emit('log', `${p.name} left`); this.emit('status'); } }
+    else if (m.t === 'join') { if (this.lobby && m.me) this.lobby.members[m.id] = m.me; this.addPeer(m.id, m.name, false, 'lobby', m.cc); this.emit('log', `${m.name} joined the room`); this.emit('status'); }
+    else if (m.t === 'leave') { if (this.lobby) delete this.lobby.members[m.id]; const p = this.peers.get(m.id); if (p) { this.closePeer(m.id); this.emit('log', `${p.name} left`); this.emit('status'); } }
+    else if (m.t === 'race' && this.lobby) { this.lobby.race = m.race; this.emit('lobby'); }
+    else if (m.t === 'me' && this.lobby) { const { t, id, ...me } = m; this.lobby.members[id] = me; this.emit('lobby'); }
+    else if (m.t === 'results' && this.lobby) { this.lobby.results = m.results; this.emit('lobby'); }
+    else if (m.t === 'auto' && this.lobby) { this.lobby.members[m.id] = { ...this.lobby.members[m.id], auto: m.state }; this.emit('lobby'); }
+    else if (m.t === 'chat' && this.lobby) { this.lobby.chat.push(m.line); if (this.lobby.chat.length > 50) this.lobby.chat.shift(); this.emit('chat', m.line); }
+    else if (m.t === 'phase' && this.lobby) {
+      const { t, ...ph } = m; Object.assign(this.lobby, ph, { at: performance.now() });
+      this.emit('lobby');
+      this.checkLaunch();
+    } else if (m.t === 'kicked') { this.emit('log', 'removed from the room by its owner'); this.lostAt = 0; this.dropRoom(); this.emit('kicked'); this.emit('status'); }
+    else if (m.t === 'name') { const p = this.peers.get(m.id); if (p) p.name = m.name; this.emit('status'); }
     else if (m.t === 'state') { const p = this.peers.get(m.id); if (p) { p.state = m.state; this.emit('status'); } }
     else if (m.t === 'signal') this.onSignal(m.from, m.data);
     else if (m.t === 'pong') { this.relayRtt = performance.now() - m.ts; if (this.id) this.shareRtts(); this.emit('status'); }
@@ -196,21 +229,67 @@ export class Net extends EventTarget {
       this.emit('status');
     }
   }
+  // the game build, once the page has read it (the relay only lets a page of its own build in)
+  setBuild(b) { this.build = b; this.buildError = null; for (const w of this.buildWaiters.splice(0)) w.ok(b); }
+  noBuild(err) { this.buildError = err; for (const w of this.buildWaiters.splice(0)) w.no(err); }
+  buildWait() {
+    if (this.build) return Promise.resolve(this.build);
+    if (this.buildError) return Promise.reject(this.buildError);
+    return new Promise((ok, no) => this.buildWaiters.push({ ok, no }));
+  }
+  // A room request (create, join, Quick Race) goes out once the build is known: one sent before
+  // carried none, and the relay turned a good invite away as an old version. The same request again
+  // while one is on its way (an invite link followed twice at start-up) gets the one on its way.
   request(msg) {
     if (this.id) return Promise.reject(new Error('Already in a room.'));
-    return this.connect().then(() => Promise.all([this.iceWait(), this.player?.()])).then(([, who]) => new Promise((resolve, reject) => {
+    const key = JSON.stringify(msg);
+    if (this.pending?.key === key) return this.pending.promise;
+    const promise = this.buildWait().then((build) => this.connect().then(() => Promise.all([this.iceWait(), this.player?.()])).then(([, who]) => new Promise((resolve, reject) => {
+      if (this.id) { reject(new Error('Already in a room.')); return; }
       this.waiting = { resolve, reject };
-      this.send(who ? { ...msg, ...who } : msg);
+      this.send({ ...msg, build, ...(who || {}) });
       setTimeout(() => { if (this.waiting?.resolve === resolve) { this.waiting = null; reject(new Error('The online server did not answer.')); } }, 8000);
-    }));
+    })));
+    const p = { key, promise };
+    this.pending = p;
+    const done = () => { if (this.pending === p) this.pending = null; };
+    promise.then(done, done);
+    return promise;
   }
-  create(room, name) { return this.request({ t: 'create', room, name, build: this.build }); }
-  join(code, name, password) { return this.request({ t: 'hello', room: code, name, password, mustExist: true, build: this.build }); }
+  // mods: this browser's Mods setting (a room made here races with it)
+  create(room, name, mods) { return this.request({ t: 'create', room, name, mods: !!mods }); }
+  join(code, name, password, mods) { return this.request({ t: 'hello', room: code, name, password, mustExist: true, mods: !!mods }); }
+  // Quick Race: the server picks the fullest waiting room we can join, or makes one with this race
+  quick(name, race, mods) { return this.request({ t: 'quick', name, race, mods: !!mods }); }
   leave() { this.send({ t: 'leave' }); this.lostAt = 0; this.dropRoom(); this.emit('status'); }
+  // ---- the room as the race's lobby (lobby.mjs)
+  setLobby(l) {
+    if (!l) { this.lobby = null; return; }
+    this.lobby = { ...l, chat: [...(l.chat || [])], members: { ...(l.members || {}) }, at: performance.now() };
+    this.emit('lobby');
+  }
+  get isOwner() { return !!this.lobby && this.lobby.owner === this.id; }
+  // ms until the countdown ends (counted from when the server said so)
+  get countdownLeft() { const l = this.lobby; return !l || l.phase !== 'countdown' ? 0 : l.held ? l.left : Math.max(0, l.left - (performance.now() - l.at)); }
+  setRace(race) { this.send({ t: 'race', race }); }
+  setMe(me) { this.send({ t: 'me', ...me }); }
+  sendResults(launch, players) { if (this.id) this.send({ t: 'results', launch, players }); }
+  // the game's autopilot, for this launch (lobby.mjs: only a launch's own players, about it, count)
+  setAuto(state, launch) {
+    if (this.lobby) this.lobby.members[this.id] = { ...this.lobby.members[this.id], auto: state };
+    this.autoMine = { state, launch };
+    this.send({ t: 'auto', state, launch });
+  }
+  say(text) { this.send({ t: 'chat', text }); }
+  rename(name) { if (this.id) this.send({ t: 'name', name }); }
+  goNow() { this.send({ t: 'go' }); }
+  hold() { this.send({ t: 'hold' }); }
+  pin(id) { this.send({ t: 'pin', id }); }
+  kick(id) { this.send({ t: 'kick', id }); }
   setState(state) { this.state = state; this.send({ t: 'state', state }); }
   dropRoom() {
     for (const id of [...this.peers.keys()]) this.closePeer(id);
-    this.id = null; this.room = null; this.info = null; this.pingTable.clear(); this.queue = [];
+    this.id = null; this.room = null; this.info = null; this.lobby = null; this.pingTable.clear(); this.queue = [];
   }
   closePeer(id) {
     const p = this.peers.get(id); if (!p) return;
@@ -334,10 +413,12 @@ export class Net extends EventTarget {
     this.mod = mod;
     // called (on this thread) by runtime/net.c for every packet the game sends: [dst 6][packet]
     mod.netSend = (ptr, len) => {
+      const t0 = performance.now();
       const buf = mod.HEAPU8.slice(ptr, ptr + len); mod._free(ptr);
       const dst = hex(buf.subarray(0, 6)), pkt = buf.subarray(6);
       if (dst === BCAST) { for (const id of this.peers.keys()) this.sendTo(id, pkt); }
       else this.sendTo(dst, pkt);
+      this.load.out++; this.load.ms += performance.now() - t0;
     };
     for (const [src, pkt] of this.queue) this.deliver(src, pkt);
     this.queue = [];
@@ -360,11 +441,17 @@ export class Net extends EventTarget {
       if (d.dcOpen) { const p = this.peers.get(d.dcOpen); if (p) { p.direct = true; this.postPeers(); this.emit('log', `direct connection to ${p.name}`); this.emit('status'); } }
       else if (d.dcClosed) { const p = this.peers.get(d.dcClosed); if (p) { p.direct = false; this.postPeers(); this.emit('status'); } }
       else if (d.attached) { this.workerRelay = true; this.postPeers(); this.emit('log', 'network worker on: packets bypass the main thread'); }
-      else if (d.closed) { this.workerRelay = false; this.emit('log', 'network worker: relay socket closed, the page relays meanwhile'); }
-      else if (d.error) { this.workerRelay = false; this.emit('log', `network worker: relay socket refused (${d.error}), the page relays`); }
-      else if (d.stats) for (const [id, [tx, txRelay, rx, rxRelay, gaps, recovered]] of Object.entries(d.stats)) { const p = this.peers.get(id); if (p) { const c = p.ctr; c.tx += tx; c.txRelay += txRelay; c.rx += rx; c.rxRelay += rxRelay; p.rx.gaps += gaps || 0; p.rx.recovered += recovered || 0; p.rx.hi = (p.rx.hi || 0) + (rx - rxRelay); if (rx) c.last = performance.now(); } }
+      else if (d.closed) { this.workerRelay = false; this.postPeers(); this.emit('log', 'network worker: relay socket closed, the page relays meanwhile'); }
+      else if (d.error) { this.workerRelay = false; this.postPeers(); this.emit('log', `network worker: relay socket refused (${d.error}), the page relays`); }
+      else if (d.stats) for (const [id, [tx, txRelay, rx, rxRelay, gaps, recovered, maxGap, lastAgo]] of Object.entries(d.stats)) {
+        const p = this.peers.get(id); if (!p) continue;
+        const c = p.ctr; c.tx += tx; c.txRelay += txRelay; c.rx += rx; c.rxRelay += rxRelay;
+        p.rx.gaps += gaps || 0; p.rx.recovered += recovered || 0; p.rx.hi = (p.rx.hi || 0) + (rx - rxRelay);
+        c.maxGap = Math.max(c.maxGap, maxGap || 0);
+        if (lastAgo >= 0) { c.last = performance.now() - lastAgo; c.reported = performance.now(); }
+      }
     };
-    w.onerror = (e) => { this.workerRelay = false; this.emit('log', 'network worker error ' + (e.message || '')); };
+    w.onerror = (e) => { this.workerRelay = false; this.postPeers(); this.emit('log', 'network worker error ' + (e.message || '')); };
     return w;
   }
   // The network worker (net-worker.js) takes the packets for peers without a direct link off
@@ -380,13 +467,32 @@ export class Net extends EventTarget {
     w.postMessage({ init: { buffer: mod.HEAPU8.buffer, out, in: inn, url: wsUrl, token: this.token } });
     this.postPeers();
   }
-  postPeers() { this.worker?.postMessage({ peers: [...this.peers].map(([id, p]) => [id, !p.inWorker && p.dc?.readyState === 'open']) }); }
+  // whether this page sends to p itself: with the worker on, only over a direct link the page
+  // kept (the browser couldn't hand it over), or through the page's relay socket while the
+  // worker's is down; everything else is the worker's
+  pageCarries(p) {
+    if (!this.workerOn) return true;
+    if (!p) return !this.workerRelay;
+    if (p.inWorker) return !(p.direct || this.workerRelay);
+    return p.dc?.readyState === 'open' || !this.workerRelay;
+  }
+  // the links changed: tell the worker which direct links the page has, and the game which peers'
+  // packets the page still needs (runtime/net.c sends it no others)
+  postPeers() {
+    this.worker?.postMessage({ peers: [...this.peers].map(([id, p]) => [id, !p.inWorker && p.dc?.readyState === 'open']) });
+    const mod = this.mod;
+    if (!this.workerOn || !mod?._rt_net_page_peers) return;
+    const ids = [...this.peers].filter(([, p]) => this.pageCarries(p)).map(([id]) => id).join('');
+    const ptr = mod._malloc(ids.length + 1);
+    for (let i = 0; i < ids.length; i++) mod.HEAPU8[ptr + i] = ids.charCodeAt(i);
+    mod.HEAPU8[ptr + ids.length] = 0;
+    mod._rt_net_page_peers(ptr); mod._free(ptr);
+    const n = ids.length / 12;
+    if (n !== this.pageN) { this.pageN = n; this.emit('log', `network worker: the page carries ${n} of ${this.peers.size} link(s)`); }
+  }
   sendTo(id, pkt) {
     const p = this.peers.get(id);
-    // the worker's: its data channel, or the relay through its socket; the page relays only
-    // while the worker's socket is down
-    if (this.workerOn && p?.inWorker && (p.direct || this.workerRelay)) return;
-    if (this.workerOn && !p?.inWorker && p?.dc?.readyState !== 'open' && this.workerRelay) return;
+    if (!this.pageCarries(p)) return;
     if (p) p.ctr.tx++;
     if (p?.dc?.readyState === 'open') { try { p.dc.send(frame(p.tx, pkt)); return; } catch {} }
     if (p) p.ctr.txRelay++;
@@ -403,10 +509,21 @@ export class Net extends EventTarget {
       c.last = now;
     }
     if (!mod) { if (this.queue.length < 256) this.queue.push([srcId, pkt]); return; }
+    const t0 = performance.now();
     const n = 6 + pkt.length, p = mod._malloc(n);
     mod.HEAPU8.set(unhex(srcId), p); mod.HEAPU8.set(pkt, p + 6);
     mod._rt_net_packet(p, n);
     mod._free(p);
+    this.load.in++; this.load.ms += performance.now() - t0;
+  }
+  // for the lag log: the packets this page's main thread handled since the last call, and the
+  // time it took (sending includes the data channel's or socket's send); resets
+  pageLoad() {
+    const l = this.load;
+    const skipped = this.workerOn && this.mod?._rt_net_page_skipped ? this.mod._rt_net_page_skipped() >>> 0 : null;
+    const s = `page packets out=${l.out} in=${l.in} ${l.ms.toFixed(1)}ms${skipped != null ? ` worker-only=${skipped - (this.skipWas ?? skipped)}` : ''}`;
+    this.skipWas = skipped; this.load = { out: 0, in: 0, ms: 0 };
+    return s;
   }
 
   // round trip to a peer: measured on the direct link, else through the relay (our way to the
@@ -417,10 +534,11 @@ export class Net extends EventTarget {
   }
   shareRtts() {
     const rtt = {};
-    for (const [id, p] of this.peers) { const r = this.rttTo(p); if (r != null) rtt[id] = Math.round(r); }
+    const links = {};
+    for (const [id, p] of this.peers) { const r = this.rttTo(p); if (r != null) rtt[id] = Math.round(r); links[id] = p.direct ? (p.turn ? 'turn' : 'direct') : 'relay'; }
     this.pingTable.set(this.id, rtt);
     if (this.myFps) this.fpsTable.set(this.id, this.myFps);
-    if (this.peers.size) this.send({ t: 'info', data: { rtt, fps: this.myFps || undefined, relay: this.relayRtt != null ? Math.round(this.relayRtt) : undefined } });
+    if (this.peers.size) this.send({ t: 'info', data: { rtt, links, fps: this.myFps || undefined, relay: this.relayRtt != null ? Math.round(this.relayRtt) : undefined } });
     // and to the game, which moves the others' cars ahead by how old their updates are (net.c)
     const mod = this.mod;
     if (mod?._rt_net_peer_rtt) for (const [id, r] of Object.entries(rtt)) {
@@ -458,12 +576,16 @@ export class Net extends EventTarget {
   // one line per peer for the lag log (main.js, every 2 s while racing online); resets the counters
   netStats() {
     return [...this.peers.values()].map((p) => {
-      const c = p.ctr, r = this.rttTo(p);
+      const c = p.ctr, r = this.rttTo(p), now = performance.now();
+      // how long nothing came from p: the worker reports every 2 s how long ago its last packet
+      // was, so until its next report that figure stands (counting from now would call a busy
+      // link quiet between reports)
+      const quiet = !c.last ? 0 : c.reported && now - c.reported < 2500 ? c.reported - c.last : now - c.last;
       const lost = Math.max(0, p.rx.gaps - p.rx.recovered) - Math.max(0, c.gaps - c.recovered);
       const line = `${p.name}: ${p.direct ? (p.turn ? 'TURN' : 'direct') : 'RELAY'} rtt=${r != null ? Math.round(r) : '?'} relay=${this.relayRtt != null ? Math.round(this.relayRtt) : '?'}`
         + ` tx=${c.tx}${c.txRelay ? `(${c.txRelay} relay)` : ''} rx=${c.rx}${c.rxRelay ? `(${c.rxRelay} relay)` : ''}`
         + ` lost=${lost} recovered=${p.rx.recovered - c.recovered} maxgap=${Math.round(c.maxGap)}ms state=${p.state}`
-        + (c.last && performance.now() - c.last > 1000 ? ` silent=${Math.round(performance.now() - c.last)}ms` : '');
+        + (quiet > 1000 ? ` silent=${Math.round(quiet)}ms` : '');
       Object.assign(c, { tx: 0, txRelay: 0, rx: 0, rxRelay: 0, maxGap: 0, gaps: p.rx.gaps, recovered: p.rx.recovered });
       return line;
     });

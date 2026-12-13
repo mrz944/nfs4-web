@@ -20,7 +20,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { appendFileSync, createReadStream, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { clientIp, notOurPage, handleUpgrade, listenRaw, liveSummary, onRoomCreated, servedBuild, roomStats, setPlayers, setPlayLog } from './relay.mjs';
+import { clientIp, countTurnedAway, notOurPage, handleUpgrade, misses, listenRaw, liveSummary, onRoomCreated, servedBuild, roomStats, setPlayers, setPlayLog } from './relay.mjs';
 import { createPush, dailyRace } from './push.mjs';
 import { createAnalytics } from './analytics.mjs';
 import { createPlayers, foldName } from './players.mjs';
@@ -65,10 +65,10 @@ const types = {
 };
 
 // client logs: the page POSTs its log to /__log (see main.js); kept in build/clientlogs/.
-// Bounded: 20 MiB per session, 2 GiB in all (new sessions are dropped past that), and at
+// Bounded: 20 MiB per session, 8 GiB in all (new sessions are dropped past that), and at
 // most 30 new sessions per address per hour.
 const logDir = join(data, 'clientlogs');
-const LOG_CAP = 20 << 20, LOG_TOTAL = 2 ** 31, LOG_NEW_PER_HOUR = 30;
+const LOG_CAP = 20 << 20, LOG_TOTAL = 2 ** 33, LOG_NEW_PER_HOUR = 30;
 let logBytes = 0;
 try { for (const f of readdirSync(logDir)) logBytes += statSync(join(logDir, f)).size; } catch {}
 const newLogs = new Map();                                  // address -> [count, hour]
@@ -227,11 +227,11 @@ onRoomCreated((r) => push.roomOpened(r));
 const daily = dailyAt ? dailyRace(dailyAt, (m) => push.notify(m)) : null;
 if (dailyAt && !daily) { console.error('--daily needs HH:MM'); process.exit(1); }
 
-// start page activity (/__live): who is online now, the most active racers (time spent in
+// start page activity (/__live): who is online now, the most active players (time spent in
 // online games, from relay.mjs play-*.jsonl; per player, under the current name, or per name
 // for time from before player keys), the daily race and the current build
 let topCache = { t: 0, v: null };
-function topRacers() {
+function topPlayers() {
   if (Date.now() - topCache.t < 60e3) return topCache.v;
   const now = Date.now(), win = { '24h': 864e5, '7d': 7 * 864e5, all: Infinity }, sums = { '24h': new Map(), '7d': new Map(), all: new Map() };
   try {
@@ -255,7 +255,7 @@ function live(res) {
   let build = '';
   try { build = JSON.parse(readFileSync(join(root, 'dist', 'build-info.json'), 'utf8')).built || ''; } catch {}
   res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Cross-Origin-Resource-Policy': 'same-origin' });
-  res.end(JSON.stringify({ ...liveSummary(), top: topRacers(), daily: daily ? { next: daily.next(), time: daily.time } : null, build }));
+  res.end(JSON.stringify({ ...liveSummary(), top: topPlayers(), daily: daily ? { next: daily.next(), time: daily.time } : null, build }));
 }
 
 // ICE servers for the page's WebRTC links (/__ice). A third of the direct links never come up
@@ -308,6 +308,11 @@ const PRIVATE = (path) => /\.mjs$/i.test(path) || path.split(/[/\\]/).some((p) =
 const realRoots = new Map();
 const realRoot = (b) => { if (!realRoots.has(b)) realRoots.set(b, realpathSync(b)); return realRoots.get(b); };
 
+// a missing address, counted by path for /__stats (relay.mjs countTurnedAway)
+function notFound(res, url) {
+  countTurnedAway(misses, url.pathname.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 100));
+  res.writeHead(404).end('not found');
+}
 const server = createServer((req, res) => {
   for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
   let url;
@@ -341,14 +346,14 @@ const server = createServer((req, res) => {
   }
   if (gameDir && path.startsWith('__dev/game/')) { base = gameDir; path = path.slice('__dev/game/'.length); }
   const file = join(base, path);
-  if (!file.startsWith(base + sep) || (base === root && PRIVATE(path))) { res.writeHead(404).end('not found'); return; }
+  if (!file.startsWith(base + sep) || (base === root && PRIVATE(path))) { notFound(res, url); return; }
   let st;
   try {
     st = statSync(file);
     const real = realpathSync(file);                          // a symlink must not lead out of the tree
     if (!real.startsWith(realRoot(base) + sep)) throw new Error('outside');
-  } catch { res.writeHead(404).end('not found'); return; }
-  if (st.isDirectory()) { res.writeHead(404).end(); return; }
+  } catch { notFound(res, url); return; }
+  if (st.isDirectory()) { notFound(res, url); return; }
   // the page and our own scripts: script addresses get ?v=<build> (see versioned())
   const rewrite = base === root && (path === 'index.html' || SCRIPTS.includes(path));
   // An address with this build's ?v= (versioned()) never changes content, so the browser keeps
@@ -382,7 +387,9 @@ const server = createServer((req, res) => {
 // online play: WebSocket lobby/relay at /net (see relay.mjs); rooms only for the game build the page
 // is served (relay.mjs servedBuild, the tag the page makes from it)
 function readBuild() {
-  try { const b = JSON.parse(readFileSync(join(root, 'dist', 'build-info.json'), 'utf8')); servedBuild(`${b.built || ''}:${(b.exe_sha256 || '').slice(0, 8)}`); } catch {}
+  // a manifest being written, missing or without its fields: the last good build stays (relay.mjs
+  // servedBuild checks the tag too), so a rebuild never turns players away
+  try { const b = JSON.parse(readFileSync(join(root, 'dist', 'build-info.json'), 'utf8')); if (b?.built && b?.exe_sha256) servedBuild(`${b.built}:${String(b.exe_sha256).slice(0, 8)}`); } catch {}
 }
 readBuild();
 server.on('upgrade', (req, sock) => {

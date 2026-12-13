@@ -40,6 +40,8 @@ if (location.protocol === 'http:' && /(^|\.)nfs4\.xyz$/.test(location.hostname))
     --night: #02050f; --ink: #031024; --navy: #0a1640; --deep: #0f2266; --blue: #1c3fb0; --royal: #2f62e6; --rim: #5f8dff; --ice: #b9d2ff;
     --aqua: #3ef2d0; --teal: #19b8a8; --cyan: #7ff6ff; --amber: #ffc23a; --red: #ff4a3d;
     --text: #e6eeff; --muted: #8ea4d8; --err: #ff6a5a; --ok: #46f0a0;
+    /* NFS3 Web's names, for the parts that came from it (screens, room, lap boards): NFS4's accent is aqua */
+    --gold: var(--aqua); --rust: #0b4f48; --sky: var(--ice); --steel: var(--rim); --hi: #a8c0ff; --lo: #000830;
     --glass: linear-gradient(180deg, rgba(16, 34, 110, .74), rgba(6, 14, 52, .8) 120px, rgba(4, 9, 36, .84));
     --head: "Russo One", "Arial Black", Tahoma, sans-serif;
     --px: "Silkscreen", "Courier New", monospace;
@@ -58,7 +60,7 @@ if (location.protocol === 'http:' && /(^|\.)nfs4\.xyz$/.test(location.hostname))
   html, body { margin: 0; min-height: 100%; background: var(--night); color: var(--text); font: 13px/1.6 var(--ui); }
   /* the pixel font stays crisp: no smoothing on anything set in it */
   .mbtn, button, label.btn, .pill, .tag, .ticker, .badge, .counter i, .specs dt, h3.minor, .bar h3, .tip b, .maker b, .more b, .more a span, .discord b, #online label, #rooms th,
-  #fps, #hint, #netbadge, #loadbadge, #loading-text, .opt b, .opt output, #touch .tk, .steps li::before, #top-list .r, #beta b { -webkit-font-smoothing: none; -moz-osx-font-smoothing: unset; font-smooth: never; }
+  #fps, #hint, #netbadge, #loadbadge, #loading-text, .opt b, .opt output, #touch .tk, .steps li::before, #top-list .r { -webkit-font-smoothing: none; -moz-osx-font-smoothing: unset; font-smooth: never; }
   a { color: var(--cyan); text-underline-offset: 2px; }
   ::selection { background: var(--aqua); color: var(--ink); }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -81,9 +83,49 @@ if (location.protocol === 'http:' && /(^|\.)nfs4\.xyz$/.test(location.hostname))
     -webkit-mask: var(--logo-mask) 0 0 / 100% 100% no-repeat; mask: var(--logo-mask) 0 0 / 100% 100% no-repeat;
     background: linear-gradient(100deg, transparent 44%, rgba(255, 255, 255, .75) 50%, transparent 56%) 100% 0 / 300% 100% no-repeat; animation: shine 8s ease-in-out 1s infinite; }
   @keyframes shine { 0% { background-position: 100% 0; } 22%, 100% { background-position: 0 0; } }
-  header .pill.beta { margin-bottom: 12px; }
   .layout { display: grid; grid-template-columns: 260px 1fr; gap: 20px; margin-top: 16px; align-items: start; flex: 1; }
-  @media (max-width: 780px) { .layout { grid-template-columns: 1fr; } header .pill.beta { margin-bottom: 4px; } }
+  @media (max-width: 780px) { .layout { grid-template-columns: 1fr; } }
+  /* one screen at a time (the menu's data-go, main.js setupScreens) */
+  .screen { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .hero { display: flex; gap: 12px; flex-wrap: wrap; } .hero:not(:has(> :not([hidden]))) { display: none; }
+  .mbtn.big { height: 44px; font-size: 16px; min-width: 220px; padding: 0 18px 0 22px; }
+  .danger { display: flex; justify-content: flex-end; }
+  /* the Play screen: two big buttons, the download under them, who's around, the latest records */
+  .home .hero { margin: 4px 0 12px; }
+  .home .hero > .heroitem { flex: 1 1 240px; display: flex; flex-direction: column; gap: 5px; }
+  .heroitem .mbtn { width: 100%; }
+  .heroitem .sub { font-size: 11px; color: var(--muted); padding-left: 12px; }
+  .pitch { margin: 0 0 12px; font-size: 13px; color: #d0daff; }
+  .homegrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .homegrid #now { grid-column: 1 / -1; }
+  @media (max-width: 760px) { .homegrid { grid-template-columns: 1fr; } }
+  .panel.mini .pb { padding-top: 10px; }
+  .panel.mini .ph .small-link { margin-left: auto; }
+  .leds { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-bottom: 8px; font: 700 16px/1 var(--px); color: var(--muted); text-transform: uppercase; }
+  .leds > span { display: inline-flex; align-items: center; gap: 6px; } .leds .counter { margin-left: 0; }
+  #home-top-list { list-style: none; margin: 0; padding: 0; font-size: 12px; }
+  #home-top-list li { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) auto; gap: 8px; padding: 3px 6px; margin-bottom: 3px;
+    background: linear-gradient(90deg, #4d6dff 0 3px, rgba(40, 70, 190, .3) 3px, rgba(10, 20, 80, .15)); }
+  #home-top-list li.muted { display: block; background: none; }
+  #home-top-list .r { color: var(--muted); text-align: right; font-family: var(--px); } #home-top-list li:first-child .r { color: var(--gold); }
+  #home-top-list .n { color: #fff; font-weight: bold; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #home-top-list .f { color: var(--ok); }
+  #start:not([hidden]) ~ #play-wait, #pick-label:not([hidden]) ~ #play-wait { display: none; }
+  .home #status:empty { display: none; }
+
+  .small-link { font-size: 11px; color: var(--gold); text-decoration: none; } .small-link:hover { text-decoration: underline; }
+  #home-laps-list { list-style: none; margin: 6px 0 0; padding: 0; font-size: 12px; }
+  #home-laps-list li { display: grid; grid-template-columns: minmax(0, 1.4fr) auto minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 4px 8px; cursor: pointer;
+    background: linear-gradient(90deg, #4d6dff 0 3px, rgba(40, 70, 190, .3) 3px, rgba(10, 20, 80, .15)); margin-bottom: 3px; }
+  #home-laps-list li:hover { background: linear-gradient(90deg, var(--gold) 0 3px, rgba(60, 90, 210, .4) 3px, rgba(10, 20, 80, .2)); }
+  #home-laps-list .t { color: #fff; font-weight: bold; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #home-laps-list .tm { color: var(--gold); font: 700 16px/1 var(--px); }
+  #home-laps-list .w { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+  .menu .ico, .menu .s { display: none; }
+  .mbtn.on { color: var(--gold);
+    background: linear-gradient(90deg, var(--gold) 0 6px, var(--amber) 6px 10px, transparent 10px),
+                linear-gradient(180deg, #7890f0 0 2px, #4862d8 2px 8px, #2c44b4 8px 16px, #1d3290 16px 24px, #12226a 24px); }
+  .mbtn.on::after { background: var(--gold); }
+
 
   /* ------------------------------------------------------- menu buttons */
   nav.menu { display: flex; flex-direction: column; gap: 10px; padding-top: 2px; }
@@ -128,6 +170,20 @@ if (location.protocol === 'http:' && /(^|\.)nfs4\.xyz$/.test(location.hostname))
   .more a span { display: block; font: 700 16px/1.2 var(--px); color: #fff; }
   .more a:hover, .more a:focus-visible { color: #fff; transform: translateX(4px); box-shadow: inset 6px 0 0 var(--aqua), inset 0 -2px 0 #01061e; outline: none; }
   .more a:hover span, .more a:focus-visible span { color: var(--aqua); }
+
+  /* phones: the screens' buttons as a bar at the bottom, the rest of the menu on the About screen */
+  @media (max-width: 760px) {
+    #setup-wrap { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+    nav.menu { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; flex-direction: row; gap: 2px; padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+      background: linear-gradient(180deg, #0a1a6e, #040e48); box-shadow: inset 0 2px 0 var(--gold), 0 -6px 12px rgba(0, 0, 0, .5); }
+    nav.menu > :not([data-go]) { display: none; }
+    nav.menu [data-go] { flex: 1 1 0; min-width: 0; height: auto; flex-direction: column; justify-content: center; gap: 3px; padding: 6px 0; clip-path: none; background: none; text-align: center; }
+    nav.menu [data-go]::after { display: none; }
+    nav.menu [data-go] .l { display: none; }
+    nav.menu [data-go] .s { display: block; font: 700 10px/1 var(--ui); letter-spacing: .04em; }
+    nav.menu .ico { display: block; font: 18px/1 "Segoe UI Symbol", "DejaVu Sans", sans-serif; font-style: normal; }
+    nav.menu [data-go].on { background: linear-gradient(180deg, rgba(255, 216, 0, .18), transparent); box-shadow: inset 0 2px 0 var(--gold); }
+  }  .screen h2[tabindex="-1"]:focus { outline: none; }
 
   /* small buttons inside panels */
   button { position: relative; padding: 6px 12px; font-size: 16px; text-transform: uppercase; clip-path: var(--notch); text-shadow: 2px 2px 0 #000820;
@@ -184,14 +240,21 @@ if (location.protocol === 'http:' && /(^|\.)nfs4\.xyz$/.test(location.hostname))
   .pill { font: 700 16px/1.1 var(--px); color: var(--muted); padding: 2px 8px; background: #020a38; text-transform: uppercase; white-space: nowrap; clip-path: var(--notch); box-shadow: inset 0 0 0 2px #2c3c94; }
   .pill.ok { color: var(--ok); box-shadow: inset 0 0 0 2px #1b6a4a; } .pill.ok::before { content: "■ "; }
   .pill.bad { color: var(--err); box-shadow: inset 0 0 0 2px #7a2a24; }
-  .pill.beta { color: var(--amber); background: rgba(40, 26, 0, .7); box-shadow: inset 0 0 0 2px #7a5a12; }
-  #online input, #online select { background: #010624; color: #fff; border: 0; border-radius: 0; padding: 6px 8px; font: 13px var(--ui); width: 100%;
+  #online input, #online select, #name-dlg input { background: #010624; color: #fff; border: 0; border-radius: 0; padding: 6px 8px; font: 13px var(--ui); width: 100%;
     box-shadow: inset 2px 2px 0 #000, inset -2px -2px 0 #34489c; transition: box-shadow .15s; }
   #online input:focus { box-shadow: inset 2px 2px 0 #000, inset -2px -2px 0 var(--aqua), 0 0 10px rgba(62, 242, 208, .35); outline: none; }
   #online label { display: block; color: var(--muted); font: 700 16px/1.5 var(--px); text-transform: uppercase; }
   #online .check { display: flex; align-items: center; gap: 8px; align-self: end; padding-bottom: 6px; font: 12px var(--ui); text-transform: none; }
   #online .check input { width: auto; accent-color: var(--aqua); }
   .namebox { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  #name-dlg label { color: var(--muted); font: 700 16px/1.4 var(--px); text-transform: uppercase; }
+  /* the player's chip in the header: flag, name, edit */
+  header { flex-wrap: wrap; gap: 8px 16px; }
+  .chip { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; text-transform: none; font: 700 13px/1.2 var(--ui); color: #fff;
+    background: linear-gradient(180deg, #0a1a6a, #040e48); box-shadow: inset 0 2px 0 var(--gold), inset 2px 0 0 #1e3494, inset -2px -2px 0 var(--lo); }
+  .chip i { font-style: normal; color: var(--gold); }
+  .chip .flag { margin-right: 0; }
+  @media (max-width: 760px) { .chip { padding: 4px 8px; font-size: 12px; } }
   .namebox input { max-width: 220px; }
   /* the name's state (players.mjs): yours, another player's, ... and the passphrase link */
   .namehint { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
@@ -210,10 +273,22 @@ if (location.protocol === 'http:' && /(^|\.)nfs4\.xyz$/.test(location.hostname))
   .msg { color: var(--err); font-weight: bold; margin: 8px 0 0; }
   .tablewrap { overflow-x: auto; margin-top: 8px; box-shadow: inset 0 0 0 2px #1c2a7a; }
   #rooms { width: 100%; border-collapse: collapse; font-size: 12px; }
-  #rooms th { text-align: left; color: var(--aqua); font: 700 16px/1 var(--px); text-transform: uppercase; padding: 7px 8px; background: linear-gradient(180deg, #2848c8 0 2px, #14287c 2px); }
-  #rooms td { padding: 7px 8px; border-top: 2px solid #0e1a5c; vertical-align: middle; }
-  #rooms tbody tr:nth-child(odd) { background: rgba(32, 60, 170, .16); }
-  #rooms tbody tr { transition: background .15s; } #rooms tbody tr:hover { background: rgba(62, 242, 208, .09); }
+  #rooms th { text-align: left; color: var(--gold); font: 700 16px/1 var(--px); text-transform: uppercase; padding: 6px 8px; background: linear-gradient(180deg, #2848c8 0 2px, #14287c 2px); }
+  #rooms td { padding: 6px 8px; border-top: 2px solid #0e1a5c; vertical-align: middle; }
+  #rooms td.race { color: #d0daff; font-size: 11px; } #rooms td.race b { color: #fff; font-size: 12px; }   /* the column, not the gold .tag.race in it */
+  #rooms .ready { color: var(--ok); font-size: 11px; white-space: nowrap; }
+  #rooms .cnt { display: none; }
+  /* phones: no ping or players column (the count goes next to the room's name) */
+  @media (max-width: 560px) { #rooms th:nth-child(3), #rooms td:nth-child(3), #rooms th:nth-child(4), #rooms td:nth-child(4) { display: none; }
+    #rooms td, #rooms th { padding: 6px 5px; } #rooms .cnt { display: inline-block; } }
+  #notify { margin-top: 10px; }
+  .quick { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 12px 0 4px; padding: 12px; clip-path: var(--notch);
+    background: linear-gradient(180deg, rgba(255, 216, 0, .12), rgba(1, 6, 36, .6)); box-shadow: inset 0 2px 0 var(--gold); }
+  .quick .mbtn { flex: 0 0 auto; min-width: 220px; }
+  .quick p { flex: 1 1 220px; margin: 0; font-size: 12px; }
+  .alone { margin-top: 6px; font-size: 12px; } .alone button { margin-top: 6px; }
+  #rooms tbody tr:nth-child(odd) { background: rgba(32, 60, 170, .2); }
+  #rooms tbody tr:hover { background: rgba(255, 216, 0, .1); }
   #rooms td:last-child { text-align: right; }
   #rooms .rname { font-weight: bold; color: #fff; }
   #rooms .sub { color: var(--muted); font: 11px var(--ui); margin: 0; }
@@ -229,7 +304,72 @@ if (location.protocol === 'http:' && /(^|\.)nfs4\.xyz$/.test(location.hostname))
   #share { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
   #share code { background: #010624; box-shadow: inset 2px 2px 0 #000, inset -2px -2px 0 #34489c; padding: 6px 8px; word-break: break-all; flex: 1 1 240px; color: var(--aqua); font: 11px var(--ui); }
   .howto { font-size: 12px; color: #d0daff; }
-  .howto b { color: #fff; }
+  /* the room as the race's lobby (room.js) */
+  #room-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin-top: 10px; }
+  #room-grid .card { margin-top: 0; }
+  .rcol { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .race-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 8px; }
+  .race-head b { font: 700 16px/1.2 var(--px); color: var(--gold); text-transform: uppercase; text-shadow: 2px 2px 0 var(--rust); }
+  #race-sub { color: #d0daff; font-size: 12px; }
+  .ropts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; }
+  @media (max-width: 640px) { #room-grid .rcol:last-child { order: -1; } }   /* phones: the players and the chat first */
+  #online .ropts label { font: 11px var(--ui); text-transform: none; color: var(--muted); display: grid; gap: 2px; }
+  #online .ropts select:disabled { opacity: 1; color: #d0daff; cursor: default; box-shadow: inset 0 0 0 1px #1c2a7a; appearance: none; }
+  .assists { margin-top: 8px; font-size: 12px; } .assists summary { cursor: pointer; color: var(--muted); } .assists .ropts { margin-top: 6px; }
+  #race-note { font-size: 11px; margin: 8px 0 0; }
+  #results table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  #results td { padding: 3px 6px; border-top: 1px solid #1c2a7a; }
+  #results td.pl { width: 1.5em; font: 700 14px var(--px); color: var(--gold); }
+  #results td.t { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #results td small { display: block; color: var(--muted); font-size: 11px; }
+  #results tr.me td { background: rgba(40, 70, 190, .35); }
+  #res-sub { color: #d0daff; font-size: 12px; }
+  /* after an online race: the game waits behind the room (main.js park()) */
+  body.parked #screen, body.parked #touch, body.parked #chat-ov, body.parked #fps, body.parked #loadbadge { visibility: hidden; }
+  #car-card h4 { margin: 0 0 6px; font: 700 16px/1.2 var(--px); color: var(--gold); text-transform: uppercase; }
+  .colors { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; font-size: 11px; color: var(--muted); }
+  .swatches { display: flex; gap: 4px; flex-wrap: wrap; }
+  .swatch { display: inline-block; width: 12px; height: 12px; vertical-align: -2px; margin-right: 5px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .35); }
+  button.sw { padding: 3px; background: #010624; box-shadow: inset 0 0 0 2px #2c3c94; min-height: 0; }
+  button.sw .swatch { width: 18px; height: 18px; margin: 0; display: block; }
+  button.sw.on { box-shadow: inset 0 0 0 2px var(--gold); }
+  #members li { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; grid-template-areas: "light who st" "light car ping"; align-items: center; gap: 0 8px; }
+  #members li.empty { display: block; }
+  #members .light { grid-area: light; width: 8px; height: 8px; align-self: center; background: #3a4a9a; }
+  #members .m-ready .light { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+  #members .m-racing .light { background: var(--gold); }
+  #members .m-dl .light { background: #6a5a20; }
+  #members .who { grid-area: who; color: #fff; font-weight: bold; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #members .st { grid-area: st; font-size: 11px; color: var(--muted); text-align: right; }
+  #members .m-ready .st { color: var(--ok); } #members .m-racing .st { color: var(--gold); }
+  #members .car { grid-area: car; color: #d0daff; font-size: 11px; display: flex; align-items: center; min-width: 0; white-space: nowrap; }
+  #members .car .cn { overflow: hidden; text-overflow: ellipsis; min-width: 0; } #members .car .swatch, #members .car .ltag { flex: none; }   /* the name gives way, not the tags */
+  #members .ping { grid-area: ping; font-size: 11px; text-align: right; white-space: nowrap; }
+  #members .tag { font-size: 11px; padding: 0 3px; }
+  #members li .mmenu { grid-column: 1 / -1; font-size: 11px; } .mmenu summary { cursor: pointer; color: var(--muted); list-style: none; width: max-content; }
+  .mmenu div { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+  #chat { display: flex; flex-direction: column; gap: 6px; }
+  #chat-lines { height: 180px; overflow-y: auto; font-size: 12px; overflow-wrap: anywhere; }
+  .cl { padding: 1px 0; } .cl time { color: #6676b8; font-size: 10px; margin-right: 6px; }
+  .cl b { color: var(--sky); cursor: pointer; } .cl.me b { color: var(--gold); cursor: default; }
+  .cl.sys { color: var(--muted); font-style: italic; } .cl.mention { background: rgba(255, 216, 0, .12); }
+  #chat-form { display: flex; gap: 6px; } #chat-form input { flex: 1; min-width: 0; }
+  #ready-bar { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px 12px; margin-top: 12px; padding: 8px 10px;
+    background: linear-gradient(180deg, #0a1a6e, #040e48); box-shadow: inset 0 2px 0 var(--gold); }
+  #cd-text { flex: 1 1 200px; font: 700 16px/1.2 var(--px); color: #d0daff; text-transform: uppercase; }
+  #cd-text.live { color: var(--gold); }
+  #owner-ctl { display: flex; gap: 6px; }
+  #ready-btn { min-width: 170px; }
+  #ready-btn.on { filter: hue-rotate(80deg); }
+  /* chat over the running game */
+  #chat-ov { position: fixed; left: 8px; top: 8px; z-index: 40; max-width: min(420px, 70vw); pointer-events: none; font: 13px var(--ui); }
+  #chat-ov-lines .cl { background: rgba(0, 4, 24, .65); padding: 2px 6px; margin-bottom: 2px; color: #fff; transition: opacity 1s; width: max-content; max-width: 100%; }
+  #chat-ov-lines .cl.fade { opacity: 0; }
+  #chat-ov form, #chat-ov button { pointer-events: auto; }
+  #chat-ov-in { width: min(360px, 70vw); background: rgba(1, 6, 36, .9); color: #fff; border: 0; padding: 6px 8px; font: 13px var(--ui); box-shadow: inset 0 0 0 2px var(--gold); }
+  #chat-ov-btn { position: fixed; left: 8px; bottom: 8px; padding: 4px 8px; opacity: .7; }
+  #chat-ov-n:not(:empty) { margin-left: 4px; color: var(--gold); }
+  .howto b { color: #fff; font-weight: bold; }
 
   /* ----------------------------------------------------- ticker + footer */
   .ticker { margin-top: 18px; overflow: hidden; white-space: nowrap; font: 700 16px/1 var(--px); text-transform: uppercase; color: #cfe0ff; padding: 7px 0;
@@ -301,8 +441,6 @@ if (location.protocol === 'http:' && /(^|\.)nfs4\.xyz$/.test(location.hostname))
   #top-list li { display: grid; grid-template-columns: 1.8em 1fr auto; gap: 6px; padding: 3px 4px; border-top: 2px solid #0e1a5c; }
   #top-list .r { color: var(--muted); text-align: right; font-family: var(--px); } #top-list li:nth-child(1) .r { color: var(--aqua); } #top-list .f { color: var(--ok); }
   #update { margin-bottom: 10px; }
-  #beta { margin: 0 0 10px; line-height: 1.5; background: rgba(24, 16, 0, .78); box-shadow: inset 3px 0 0 var(--amber), inset 0 2px 0 #4a3a10, inset -2px -2px 0 #4a3a10; }
-  #beta b { display: block; font: 700 16px/1.3 var(--px); text-transform: uppercase; color: var(--amber); }
 
   /* ------------------------------------------------------------ settings */
   .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; margin-top: 8px; }
@@ -381,6 +519,67 @@ if (location.protocol === 'http:' && /(^|\.)nfs4\.xyz$/.test(location.hostname))
     padding: 10px 12px; font: 13px/1.45 var(--ui); color: var(--text); background: rgba(1, 6, 36, .94); clip-path: var(--notch);
     box-shadow: inset 2px 0 0 var(--aqua), inset 0 -2px 0 #1a2a7c, inset -2px 0 0 #1a2a7c, inset 0 2px 0 #1a2a7c; }
   #fstip[hidden], #ios-app[hidden] { display: none; }
+  #ios-app { margin-bottom: 10px; } #ios-app button { margin-left: 6px; }
+  #log { margin-top: 12px; max-height: 220px; overflow: auto; background: rgba(0, 0, 16, .85); box-shadow: inset 2px 2px 0 #000, inset -2px -2px 0 #24328a; padding: 8px;
+    font: 12px/1.4 ui-monospace, "Courier New", monospace; color: #9fb0e6; white-space: pre-wrap; word-break: break-all; -webkit-font-smoothing: auto; }
+  #log:empty { display: none; }
+  .logtoggle { margin: 8px 0 0; font-size: 11px; } .logtoggle a { color: var(--muted); }
+  #log.overlay { position: fixed; right: 8px; top: 8px; width: min(560px, 90vw); max-height: 40vh; margin: 0; z-index: 5; }
+
+  /* start page activity (main.js setupActivity) */
+  #activity { margin: 10px 0 4px; }
+  .live { margin: 0 0 4px; color: var(--muted); font-weight: bold; font-size: 12px; }
+  .live.on { color: var(--ok); } .live.on::before { content: "■ "; animation: pulse 1s steps(2, jump-none) infinite; }
+  @keyframes pulse { 50% { opacity: .2; } }
+  #live-names { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+  .ntag { font-size: 11px; padding: 1px 7px; background: #16246e; color: #c8d2ff; }
+  .ntag.racing { background: var(--gold); color: var(--ink); font-weight: bold; }
+  #daily { margin: 6px 0; font-size: 12px; } #daily b { color: var(--gold); } #daily .live { color: var(--ok); display: inline; animation: pulse 1s steps(2, jump-none) infinite; }
+  #notify.on { color: var(--ok); }
+  #top { margin-top: 8px; } .tabs { display: flex; gap: 4px; }
+  .tabs button { font-size: 16px; padding: 2px 8px; background: #0b1656; color: var(--muted); box-shadow: inset 0 0 0 2px #24348a; clip-path: none; text-shadow: none; }
+  .tabs button.on { background: var(--gold); color: var(--ink); box-shadow: none; }
+  .tabs.big { display: flex; gap: 4px; margin-bottom: 12px; } .tabs.big button { flex: 1 1 0; padding: 6px 8px; }
+  #rec-active .bar { margin-top: 0; }
+  .lapnote summary, .moreopts summary, .modinfo summary { cursor: pointer; }
+  .lapnote { margin-top: 10px; font-size: 11px; } .lapnote[open] summary { margin-bottom: 4px; }
+  .moreopts { margin-top: 12px; } .moreopts > summary { color: var(--gold); font: 700 16px/1.3 var(--px); text-transform: uppercase; }
+  .modinfo { margin: 4px 0 0; font-size: 11px; color: var(--muted); }
+  .opt .modsline { display: block; font-style: normal; font-size: 11px; color: var(--gold); margin-top: 3px; } .opt .modsline:empty { display: none; }
+  .opt progress { display: block; width: 100%; margin-top: 4px; }
+  .danger { align-items: center; gap: 12px; flex-wrap: wrap; } #files-line { font-size: 11px; }
+  #about .logtoggle { margin-top: 14px; } #about #log:not(.overlay) { max-height: 320px; overflow: auto; }
+  #chat-note { margin: 0; font-size: 11px; color: var(--gold); }
+  .home .hint { margin: 0 0 6px; color: var(--muted); font-size: 12px; } .home .hint:empty { display: none; }
+  .about-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 14px; align-items: start; }
+  .about-links .more, .about-links .maker { margin-top: 0; }
+  #loading .ltip { max-width: 420px; margin: 18px auto 0; font: 12px/1.5 var(--ui); color: #c8d4ff; }
+  #loading .ltip:not(:empty)::before { content: "Tip: "; color: var(--gold); font-weight: bold; }
+  #top-list { list-style: none; margin: 4px 0 0; padding: 0; font-size: 12px; }
+  #top-list li { display: grid; grid-template-columns: 1.8em 1fr auto; gap: 6px; padding: 2px 4px; border-top: 2px solid #0e1a5c; }
+  #top-list li.muted { display: block; }
+  #top-list .r { color: var(--muted); text-align: right; font-family: var(--px); } #top-list li:nth-child(1) .r { color: var(--gold); } #top-list .f { color: var(--ok); }
+  .lapbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .lapkind { margin-bottom: 8px; }
+  .laphide { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: -2px 0 8px; font-size: 11px; } .laphide .muted { margin-right: 2px; }
+  .laphide button { font-size: 12px; padding: 1px 6px; background: #0b1656; color: var(--muted); box-shadow: inset 0 0 0 2px #24348a; clip-path: none; text-shadow: none; }
+  .laphide button.on { background: #8a2424; color: #ffd2d2; box-shadow: none; text-decoration: line-through; }
+  .laphide button.only { background: #1f6b2a; color: #d2ffd8; box-shadow: none; }
+  .ltag.cht { background: #8a2424; color: #ffd2d2; }
+  #laps-track { flex: 1 1 160px; min-width: 0; background: #010624; color: var(--text); border: 0; border-radius: 0; padding: 5px 7px; font: 13px var(--ui); box-shadow: inset 2px 2px 0 #000, inset -2px -2px 0 #34489c; }
+  #laps-list { list-style: none; margin: 8px 0 0; padding: 0; font-size: 12px; }
+  #laps-list li { display: grid; grid-template-columns: 1.8em minmax(0, 1fr) auto; gap: 2px 6px; align-items: baseline; padding: 3px 4px; border-top: 2px solid #0e1a5c; }
+  #laps-list li.muted { display: block; }
+  #laps-list .r { color: var(--muted); text-align: right; font-family: var(--px); -webkit-font-smoothing: none; } #laps-list li:nth-child(1) .r { color: var(--gold); }
+  #laps-list .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #laps-list .c { grid-column: 2; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #laps-list .tm { grid-column: 3; grid-row: 1 / 3; align-self: center; color: var(--ok); font: 16px/1 var(--px); -webkit-font-smoothing: none; }
+  #laps-list li.me .n { color: var(--gold); }
+  #laps-list .rpl { margin-left: 8px; color: var(--gold); text-decoration: none; white-space: nowrap; } #laps-list .rpl:hover { text-decoration: underline; }
+  #laps-note { margin: 8px 0 0; color: var(--ok); } #laps-note a { color: var(--gold); }
+  .ltag { display: inline-block; font-size: 10px; line-height: 1.3; padding: 0 4px; margin-left: 4px; background: #24348a; color: #c8d2ff; vertical-align: 1px; }
+  .lapnote { font-size: 11px; margin-top: 8px !important; }
+  #update { margin-bottom: 10px; }
   /* loading cover over the game until it really draws, and the small badge for later stalls */
   #loading { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; text-align: center;
     background: radial-gradient(ellipse at 50% 45%, #10288a 0%, #050d38 55%, #01030c 100%); }
@@ -412,6 +611,10 @@ if (location.protocol === 'http:' && /(^|\.)nfs4\.xyz$/.test(location.hostname))
   /* What's New (setupChangelog in main.js): a dialog over the page */
   #changelog { --cl: var(--aqua); padding: 0; border: 0; background: transparent; color: var(--text); width: min(680px, calc(100vw - 32px)); max-width: none; max-height: none; overflow: visible; }
   #changelog::backdrop { background: rgba(0, 2, 12, .74); }
+  #name-dlg { padding: 0; border: 0; background: transparent; color: var(--text); width: min(460px, calc(100vw - 32px)); max-width: none; overflow: visible; }
+  #name-dlg::backdrop { background: rgba(0, 2, 12, .74); }
+  #name-dlg .ph button { padding: 4px 10px; font-size: 13px; }
+  #name-dlg .namebox input { max-width: 220px; }
   #changelog > .panel { display: flex; flex-direction: column; max-height: min(82vh, 780px); max-height: min(82dvh, 780px); }
   #changelog .ph button { padding: 4px 10px; font-size: 13px; }
   #changelog-list { overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px 6px; font: 13px/1.5 var(--ui); }
@@ -450,85 +653,103 @@ if (location.protocol === 'http:' && /(^|\.)nfs4\.xyz$/.test(location.hostname))
   <header>
     <h1 class="sr">Need for Speed: High Stakes, web runtime</h1>
     <div class="logo"><canvas id="logo" width="360" height="88" aria-hidden="true"></canvas></div>
-    <span class="pill beta" title="Early version: expect bugs">early beta</span>
+    <button id="me-chip" class="chip" type="button" aria-haspopup="dialog" title="Your name: change it, or race as you on another device"><span id="me-flag"></span><span id="me-name">Player</span><i aria-hidden="true">✎</i></button>
   </header>
 
   <div class="layout">
-    <nav class="menu" aria-label="Game">
-      <button id="start" class="mbtn go" hidden>Start Game</button>
-      <label class="btn mbtn" id="pick-label" hidden>Choose NFS4 Folder…<input type="file" id="pick" webkitdirectory multiple></label>
-      <a class="mbtn" href="#online">Online Play…</a>
-      <a class="mbtn" href="#settings">Settings…</a>
-      <a class="mbtn" href="#guide">How to Race…</a>
-      <a class="mbtn" href="#work">What We Built…</a>
-      <a class="mbtn" href="#about">Read Me…</a>
+    <nav class="menu" aria-label="Screens">
+      <a class="mbtn" href="#play" data-go="play"><i class="ico" aria-hidden="true">▶</i><span class="l">Play</span><span class="s">Play</span></a>
+      <a class="mbtn" href="#online" data-go="online"><i class="ico" aria-hidden="true">⚑</i><span class="l">Play Online</span><span class="s">Online</span></a>
+      <a class="mbtn" href="#records" data-go="records"><i class="ico" aria-hidden="true">★</i><span class="l">Lap Records</span><span class="s">Records</span></a>
+      <a class="mbtn" href="#options" data-go="options"><i class="ico" aria-hidden="true">⚙</i><span class="l">Options</span><span class="s">Options</span></a>
+      <a class="mbtn" href="#about" data-go="about"><i class="ico" aria-hidden="true">?</i><span class="l">About</span><span class="s">More</span></a>
       <a class="mbtn" id="changelog-open" href="#changelog">What's New… <i class="clnew">new</i></a>
       <div class="sep"></div>
       <a class="discord" href="https://discord.gg/sAjTGE7gkw" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z"/></svg><span><b>Join our Discord</b>Help, bug reports, ideas, races</span></a>
-      <div class="more"><b>more races</b>
-        <a href="https://nfs2se.xyz/" target="_blank" rel="noopener"><span>nfs2se.xyz ›</span>Need for Speed II Special Edition</a>
+      <div class="more"><b>More races</b>
+        <a href="https://nfs2se.xyz/" target="_blank" rel="noopener"><span>nfs2se.xyz ›</span>Need for Speed II: Special Edition</a>
         <a href="https://nfs3.xyz/" target="_blank" rel="noopener"><span>nfs3.xyz ›</span>Need for Speed III: Hot Pursuit</a></div>
-      <div class="tip"><b>tip of the day</b><span id="tip">High Stakes race: the loser hands over the pink slip.</span></div>
-      <div class="maker"><b>created by</b>
+      <div class="maker"><b>Created by</b>
         <a href="https://github.com/mrz944" target="_blank" rel="noopener">Marcin Zadka</a><br>
         Source on <a href="https://github.com/mrz944/nfs4-web" target="_blank" rel="noopener">GitHub ›</a><br>
         Built on the <a href="https://github.com/mrz944/nfs3-web" target="_blank" rel="noopener">NFS3 Web</a> runtime</div>
-      <button id="forget" class="mbtn dim" hidden>Remove Game Files</button>
-      <div class="hint">Pick your NFS4 folder once (with the <a href="https://veg.by/files/nfs4/" target="_blank" rel="noopener">Modern Patch beta</a>). It is copied into this browser's private storage and never uploaded.</div>
-      <div class="hint" id="pad"></div>
     </nav>
 
     <div class="panels" id="setup">
-      <div id="beta" class="card" role="note"><b>Early version, expect bugs</b>This is a first public build of a
-        recompiled game, so crashes, hangs, slow loading, graphics or sound glitches and dropped online games can
-        happen. Single and online races are tested; Career, Hot Pursuit and High Stakes modes haven't been played
-        through yet. If something breaks, reloading the page usually helps. Please report problems on
-        <a href="https://discord.gg/sAjTGE7gkw" target="_blank" rel="noopener">Discord</a> or <a href="https://github.com/mrz944/nfs4-web/issues" target="_blank" rel="noopener">GitHub</a>.</div>
       <div id="inapp" class="card" hidden><b>Open this page in your browser.</b> The game can't run inside <span id="inapp-app">this app</span>: it needs a full browser such as Chrome or Safari.
         <span id="inapp-android" hidden><br><button id="inapp-open" class="small">Open in Chrome</button></span>
         <span id="inapp-ios" hidden><br>Tap <b>⋯</b> (top right), then <b>Open in browser</b> or <b>Open in Safari</b>.</span>
         <br>Or copy the link and paste it into your browser: <input id="inapp-link" readonly> <button id="inapp-copy" class="small secondary">Copy link</button></div>
       <div id="ios-app" class="card" hidden><b>Fullscreen on iPhone:</b> open Safari's Share menu (on iOS 26 tap ⋯ first), choose <b>Add to Home Screen</b>, then start the game from its new icon. It has its own storage, so you pick the game folder once more there. <button id="ios-app-ok" class="small secondary">Got it</button></div>
       <div id="update" class="card" hidden>A newer version of the game is on the server. <button id="update-reload" class="small">Reload to update</button></div>
-      <section class="panel">
-        <div class="ph"><h2>status</h2></div>
+
+      <section class="screen" data-screen="play" aria-label="Play">
+      <section class="panel home">
         <div class="pb">
+          <h2 class="sr">Play</h2>
+          <p class="pitch">The real High Stakes from 1999, running right here in your browser: no install, no emulator. Race for pink slips, outrun the cops, or take on players from around the world.</p>
+          <div class="hero">
+            <div class="heroitem">
+              <button id="start" class="mbtn go big" hidden>Play</button>
+              <label class="btn mbtn go big" id="pick-label" hidden>Choose NFS4 Folder…<input type="file" id="pick" webkitdirectory multiple></label>
+              <button id="play-wait" class="mbtn go big" disabled title="Once the game files are here">Play</button>
+              <span class="sub">Single Race · Hot Pursuit · High Stakes · Career</span>
+            </div>
+            <div class="heroitem">
+              <a class="mbtn big" href="#online" id="go-online">Play Online</a>
+              <span class="sub">Quick Race finds you a room, up to 8 players</span>
+            </div>
+          </div>
+          <p class="hint" id="pad"></p>
           <p id="status"></p>
           <button id="dl-go" class="small" hidden>Download the game</button>
           <button id="tab-here" class="small" hidden>Play here instead</button>
           <progress id="progress" max="1" value="0" hidden></progress>
-          <div id="log" hidden></div>
-          <p class="logtoggle"><a href="#" id="log-toggle">Show technical log</a></p>
         </div>
       </section>
-
-      <section class="panel" id="online">
-        <div class="ph"><h2>online play</h2><span id="server-state" class="pill">connecting…</span></div>
-        <div class="pb">
-          <div class="namebox">
-            <label for="pname">Your name</label>
-            <input id="pname" maxlength="10" autocomplete="nickname" placeholder="Player1234" title="Up to 10 letters, digits and . _ - !. Used in the lobby and in the game.">
-            <span class="muted">Racers online:<span class="counter" id="online-count"><i>0</i><i>0</i><i>0</i></span></span>
-          </div>
-          <p id="name-hint" class="namehint" hidden></p>
-          <p id="lobby-msg" class="msg" hidden></p>
-
-          <div id="activity">
+      <div class="homegrid">
+        <section class="panel mini" id="now">
+          <div class="ph"><h2>Right Now</h2></div>
+          <div class="pb">
+            <div class="leds">
+              <span title="On this site right now"><span class="counter" id="now-site"><i>0</i><i>0</i><i>0</i></span>players</span>
+              <span title="In online rooms, racing or about to"><span class="counter" id="now-online"><i>0</i><i>0</i><i>0</i></span>players online</span>
+              <span title="Open online rooms"><span class="counter" id="now-rooms"><i>0</i><i>0</i><i>0</i></span>rooms</span>
+            </div>
             <p id="live-line" class="live">…</p>
             <div id="live-names"></div>
             <p id="daily" hidden></p>
-            <button id="notify" class="small secondary" hidden>🔔 Notify me when people race</button>
-            <div id="top" hidden>
-              <div class="bar"><h3>most active racers</h3>
-                <div id="top-tabs" class="tabs"><button data-w="24h">24h</button><button data-w="7d" class="on">7 days</button><button data-w="all">All</button></div></div>
-              <ol id="top-list"></ol>
-            </div>
           </div>
+        </section>
+        <section class="panel mini" id="home-laps">
+          <div class="ph"><h2 id="home-laps-title">Lap Records</h2><a href="#records" class="small-link">All ›</a></div>
+          <div class="pb">
+            <ol id="home-laps-list"></ol>
+            <p id="home-laps-none" class="muted" hidden>No laps on the boards yet: finish one and it's the record.</p>
+          </div>
+        </section>
+        <section class="panel mini" id="home-top">
+          <div class="ph"><h2>Most Active</h2><span class="pill">7 days</span></div>
+          <div class="pb"><ol id="home-top-list"></ol></div>
+        </section>
+      </div>
+      </section>
+      <section class="screen" data-screen="online" aria-label="Play Online" hidden>
+      <section class="panel" id="online">
+        <div class="ph"><h2>Play Online</h2><span id="server-state" class="pill">connecting…</span></div>
+        <div class="pb">
+          <p class="muted">Players online:<span class="counter" id="online-count"><i>0</i><i>0</i><i>0</i></span></p>
+          <p id="lobby-msg" class="msg" hidden></p>
+
 
           <section id="lobby">
+            <div class="quick">
+              <button id="quick-go" class="mbtn go big">Quick Race</button>
+              <p class="muted">Joins the fullest room that's waiting for players, or makes one for you. Racing with friends? Create a room and send them its link.</p>
+            </div>
             <div class="bar">
-              <h3>rooms</h3>
-              <button id="show-create" class="small">Create Room</button>
+              <h3>Open Rooms</h3>
+              <button id="show-create" class="small secondary">+ Create Room</button>
             </div>
             <form id="create-form" class="card" hidden autocomplete="off">
               <div class="grid">
@@ -545,11 +766,12 @@ if (location.protocol === 'http:' && /(^|\.)nfs4\.xyz$/.test(location.hostname))
             </form>
             <div class="tablewrap">
               <table id="rooms">
-                <thead><tr><th>Room</th><th>Players</th><th title="Estimated round trip through the server; a direct connection is usually faster">Ping</th><th></th></tr></thead>
+                <thead><tr><th>Room</th><th>Race</th><th>Players</th><th title="Estimated round trip through the server; a direct connection is usually faster">Ping</th><th></th></tr></thead>
                 <tbody></tbody>
               </table>
             </div>
-            <p id="rooms-empty" class="muted">No open rooms yet. Create one and invite your friends.</p>
+            <p id="rooms-empty" class="muted">No open rooms right now: Quick Race opens one, and others' Quick Race finds it.</p>
+            <button id="notify" class="small secondary" hidden>🔔 Notify me when people race</button>
           </section>
 
           <section id="inroom" hidden>
@@ -557,39 +779,84 @@ if (location.protocol === 'http:' && /(^|\.)nfs4\.xyz$/.test(location.hostname))
               <h3 id="room-title"></h3>
               <button id="leave-room" class="small secondary">Leave Room</button>
             </div>
-            <ul id="members"></ul>
-            <p id="best-host" class="muted"></p>
+            <div id="room-grid" hidden>
+              <div class="rcol">
+                <div class="card" id="race-card">
+                  <div class="race-head"><b id="race-track"></b><span id="race-sub"></span></div>
+                  <div id="race-opts"></div>
+                  <p id="race-note" class="muted"></p>
+                </div>
+                <div class="card" id="car-card">
+                  <h4>Your car</h4>
+                  <div class="ropts">
+                    <label><span>Car</span><select id="my-car"></select></label>
+                    <label><span>Gearbox</span><select id="my-trans"><option value="auto">Automatic</option><option value="manual">Manual</option></select></label>
+                  </div>
+                  <div class="colors"><span>Colour</span><div id="my-colors" class="swatches"></div><span id="my-colors-none" class="muted">The car's own paint.</span></div>
+                  <p id="car-note" class="muted" hidden>Once the game files are here, the list shows each car's class and colours.</p>
+                </div>
+              </div>
+              <div class="rcol">
+                <div class="card" id="results" hidden>
+                  <div class="race-head"><b>Last race</b><span id="res-sub"></span></div>
+                  <table><tbody id="res-rows"></tbody></table>
+                </div>
+                <ul id="members"></ul>
+                <p id="best-host" class="muted"></p>
+                <div class="card" id="chat">
+                  <div id="chat-lines" aria-live="polite"></div>
+                  <form id="chat-form" autocomplete="off"><input id="chat-in" maxlength="200" placeholder="Say something…" aria-label="Chat message"><button class="small">Send</button></form>
+                  <p id="chat-note" class="muted" hidden></p>
+                </div>
+              </div>
+            </div>
+            <div id="ready-bar" hidden>
+              <span id="cd-text"></span>
+              <span id="owner-ctl" hidden><button id="go-now" class="small secondary" title="Start the countdown's last 3 seconds now">Start now</button><button id="hold-cd" class="small secondary">Wait</button></span>
+              <button id="ready-btn" class="mbtn go">Ready</button>
+            </div>
             <div id="share"><code id="share-link"></code><button id="copy-link" class="small secondary">Copy invite link</button></div>
-            <p class="howto">Everyone clicks <b>Start Game</b>. In the game: <b>Connect Players → Network (IPX)</b>. One player
-              (ideally the best host) picks <b>Create Game</b> and chooses <b>Positional Updates</b>; the others click
-              <b>Refresh Game List</b>, pick the game under <b>Games Available</b> and click <b>Join Game</b>.</p>
           </section>
         </div>
       </section>
-
+      </section>
+      <section class="screen" data-screen="records" aria-label="Lap Records" hidden>
       <section class="panel" id="laps">
         <div class="ph"><h2>lap records</h2><span id="laps-count" class="pill">…</span></div>
         <div class="pb">
+          <div id="rec-tabs" class="tabs big" role="tablist"><button data-t="laps" class="on" role="tab">Lap Records</button><button data-t="active" role="tab">Most Active</button></div>
+          <div id="rec-laps">
+          <div id="laps-kind" class="tabs lapkind"><button data-k=":s" title="Manual or automatic gearbox; no driving assists">Stock</button><button data-k="" class="on" title="Every lap">Open</button></div>
+          <div id="laps-hide" class="laphide" hidden><span class="muted">Filter</span><button data-h="1" title="Driving assists: braking, collision recovery or traction (and laps whose assists aren't known)">AID</button><button data-h="16" title="Weather (rain or snow)">WTH</button><button data-h="32" title="A mirrored track">MIR</button></div>
           <div class="lapbar">
             <select id="laps-track" aria-label="Track"></select>
             <div id="laps-dir" class="tabs"><button data-d="f" class="on">Forward</button><button data-d="b">Backward</button></div>
           </div>
           <ol id="laps-list"></ol>
           <p id="laps-note" hidden></p>
-          <p class="muted lapnote">Each racer's best lap on the track, from any race you finish a lap in: single race, tournament, knockout, Hot Pursuit, High Stakes or online. <b>▶ replay</b>: the game's replay of the race the lap was in, to watch in your game.
-            Tags: <span class="ltag">MIR</span> mirrored, <span class="ltag">NGT</span> night, <span class="ltag">WTH</span> weather.</p>
+          <details class="lapnote muted"><summary>Each player's best lap, from any race you finish a lap in, on two boards: Stock and Open.</summary>
+            Single race, tournament, knockout, pursuit or online all count. <b>Stock</b>: the manual or the game's automatic gearbox, no driving assists (braking, collision recovery, traction); it can hide laps with weather or a mirrored track. <b>Open</b>: every lap; it can hide laps driven with assists, weather or a mirrored track, to show each player's best of the rest. Weather and mirrored go hidden on a click, and on a second click show only those laps (both: laps with weather on a mirrored track). Laps from before the boards knew the assists count as assisted: on Open only, until driven again. A lap counts on each board it fits. <b>▶ replay</b>: the game's replay of the race the lap was in, to watch in your game.
+            Tags: <span class="ltag">MT</span> manual gearbox, <span class="ltag">AT</span> automatic, <span class="ltag">AID</span> driving assists (hover it for which), <span class="ltag">MIR</span> mirrored, <span class="ltag">NGT</span> night, <span class="ltag">WTH</span> weather.</details>
+          </div>
+          <div id="rec-active" hidden>
+            <div id="top" hidden>
+              <div class="bar"><h3>Racing time</h3>
+                <div id="top-tabs" class="tabs"><button data-w="24h">24h</button><button data-w="7d" class="on">7 days</button><button data-w="all">All</button></div></div>
+              <ol id="top-list"></ol>
+            </div>
+          </div>
         </div>
       </section>
-
+      </section>
+      <section class="screen" data-screen="options" aria-label="Options" hidden>
       <section class="panel" id="settings">
-        <div class="ph"><h2>game settings</h2><button id="set-reset" class="small secondary" title="Back to the default settings">Defaults</button></div>
+        <div class="ph"><h2>Options</h2><button id="set-reset" class="small secondary" title="Back to the default settings">Defaults</button></div>
         <div class="pb">
-          <p class="muted">Used every time you click <b>Start Game</b>, saved in this browser. Car, controls, sound and detail are in the game's own Options menu.</p>
+          <p class="muted">Saved in this browser, used each time the game starts. Car, controls, sound and detail are in the game's own Options menu.</p>
           <div class="opts">
             <label class="opt"><input type="checkbox" data-set="fullscreen"><span><b>Start in fullscreen</b><i>Alt+Enter switches during the game.</i></span></label>
-            <label class="opt"><input type="checkbox" data-set="fps"><span><b>FPS counter</b><i>Frames per second, bottom right.</i></span></label>
-            <label class="opt"><input type="checkbox" data-set="movies"><span><b>Intro movies</b><i>The EA intro and the menu movies. Off by default: in some browsers they can stall the start.</i></span></label>
             <label class="opt"><input type="checkbox" data-set="pads"><span><b>Gamepads and wheels</b><i>Start Game waits for a press on yours, and it drives right away: left stick steers, the triggers are gas and brake. Off keeps the keyboard as player 1 with a controller plugged in.</i></span></label>
+            <label class="opt sel"><b>Volume</b><span class="range"><input type="range" min="0" max="100" step="5" data-set="volume"><output id="set-volume-out">100%</output></span><i>On top of the game's own sound settings.</i></label>
             <label class="opt sel touch-set"><b>Touch steering</b><select data-set="touchSteer">
               <option value="buttons">Buttons</option><option value="stick">Thumb stick (slide)</option><option value="tilt">Tilt the phone</option><option value="off">Off (no touch controls)</option>
             </select><i>The round button at the top right switches during the game. The stick and tilt press the arrow keys once you steer past a third of the way.</i></label>
@@ -597,6 +864,10 @@ if (location.protocol === 'http:' && /(^|\.)nfs4\.xyz$/.test(location.hostname))
               <option value="auto">Auto</option><option value="0.85">Small</option><option value="1.15">Large</option><option value="1.3">Largest</option>
             </select><i>Auto sizes the buttons for this screen.</i></label>
             <label class="opt touch-set"><input type="checkbox" data-set="touchSwap"><span><b>Steer with the right thumb</b><i>Steering on the right, gas and brake on the left.</i></span></label>
+          </div>
+          <details class="moreopts"><summary>More options</summary>
+          <p class="muted">Resolutions, sharpness, intro movies, the FPS counter, unlocks.</p>
+          <div class="opts">
             <label class="opt sel"><b>Resolutions</b><select data-set="screen">
               <option value="auto" id="set-screen-auto">Up to this screen</option>
               <option value="1280x720">Up to 1280×720</option><option value="1920x1080">Up to 1920×1080</option>
@@ -604,47 +875,23 @@ if (location.protocol === 'http:' && /(^|\.)nfs4\.xyz$/.test(location.hostname))
             </select><i>The modes the game offers in Options › Graphics › Screen Size: 4:3, 16:9 and 16:10, up to this size. Lower is faster on weak GPUs.</i></label>
             <label class="opt sel"><b>Sharpness</b><select data-set="quality">
               <option value="auto">Auto</option><option value="1">Fast (1×)</option><option value="2">Balanced (2×)</option><option value="3">Sharp (3×)</option><option value="4">Sharpest (4×)</option>
-            </select><i>How many times the game picture is rendered over before it's scaled to the screen. Auto lowers it when the GPU falls behind.</i></label>
-            <label class="opt sel"><b>Volume</b><span class="range"><input type="range" min="0" max="100" step="5" data-set="volume"><output id="set-volume-out">100%</output></span><i>On top of the game's own sound settings.</i></label>
+            </select><i>How many times the game picture is rendered over before it's scaled to the screen: the most it may use. When the GPU falls behind (dust, city streets, a big screen) the page lowers it, below 1× too, and remembers that in this browser until you pick a Sharpness again.</i></label>
+            <label class="opt"><input type="checkbox" data-set="movies"><span><b>Intro movies</b><i>The EA intro and the menu movies. Off by default: in some browsers they can stall the start.</i></span></label>
+            <label class="opt"><input type="checkbox" data-set="fps"><span><b>FPS counter</b><i>Frames per second, bottom right.</i></span></label>
+            <label class="opt"><input type="checkbox" data-set="unlock"><span><b>Everything unlocked</b><i>All tracks and the bonus cars from the first race. Once the game has saved them, they stay. Online, the room's track and cars are raced either way.</i></span></label>
           </div>
+          </details>
         </div>
       </section>
-
-      <section class="panel" id="guide">
-        <div class="ph"><h2>how to race online</h2></div>
-        <div class="pb">
-          <ol class="steps">
-            <li><b>Get the game into this browser.</b> Install <i>NFS: High Stakes</i> (or <i>Road Challenge</i>) with the
-              <a href="https://veg.by/files/nfs4/" target="_blank" rel="noopener">Modern Patch beta</a>, click <i>Choose NFS4 Folder…</i> and pick that folder.
-              It is copied into this browser once; next time it is already here.</li>
-            <li><b>Pick a name.</b> Type it under <i>Online Play → Your name</i>. It's what the others see in the room, and the game's own name dialog offers it too.</li>
-            <li><b>Make a room.</b> One player clicks <i>Create Room</i>, gives it a name, and optionally a password and a player limit (2–8).
-              Untick <i>Show in the room list</i> for a private room.</li>
-            <li><b>Bring your friends in.</b> Click <i>Copy invite link</i> and send it, or let them pick the room in the <i>Rooms</i> list and click <i>Join</i>.
-              Everyone in the room is listed with their ping and <i>direct</i> or <i>via server</i>.</li>
-            <li><b>Everyone clicks Start Game.</b> Wait until all players see the game's menu.</li>
-            <li><b>Host the race.</b> The player shown as <i>Best host</i> goes to <b>Connect Players → Network (IPX) → Create Game</b>,
-              names the game, and in <b>Host Game</b> picks <b>Positional Updates</b>. For two players <b>Peer-to-Peer</b>, for more <b>Client/Server</b>.</li>
-            <li><b>Join the race.</b> The others go to <b>Connect Players → Network (IPX)</b>, click <b>Refresh Game List</b>, pick the game under
-              <b>Games Available</b> and click <b>Join Game</b>.</li>
-            <li><b>Race.</b> Everyone clicks <b>Ready to Race</b> in the multiplayer lobby, then the host picks the track and clicks <b>Start Race</b>.
-              Single Race, Hot Pursuit (one of you can drive the cop car) and High Stakes all work online.</li>
-          </ol>
-          <p class="callout"><b>Positional or Controller updates?</b> NFS4 offers two netcodes. With <b>Positional Updates</b> every machine drives its own car
-            and sends where it is, so your car reacts instantly whoever hosts. <b>Controller Updates</b> is the NFS3-style lockstep: the host's car reacts
-            instantly and everyone else waits one round trip to the host. Over the internet, Positional is the better choice.</p>
-          <dl class="specs">
-            <dt>Via server</dt><dd>If two browsers can't connect directly (strict routers), packets go through this server instead. It works, just a little slower.</dd>
-            <dt>Keep it visible</dt><dd>Leave every game window open while racing. A minimised tab can fall behind.</dd>
-            <dt>Controllers</dt><dd>Gamepads and wheels work: turn them on in <i>Game Settings</i>, then press a button on yours when <i>Start Game</i> asks (the browser only shows it after a press). It drives right away: the left stick steers, the triggers (or a wheel's pedals) are gas and brake, A handbrake, B look behind, X horn, Y camera, RB/LB shift up/down, Back reset, LS lights, RS spike strip, Start pauses. Change it in the game's <b>Options → Controllers</b>; your own setup is kept.</dd>
-            <dt>Names</dt><dd>Your lobby name is written into the game before it starts; it shows in the game's name dialog and in the race.</dd>
-          </dl>
-        </div>
+        <div class="danger"><span id="files-line" class="muted"></span><button id="forget" class="small secondary" hidden>Remove Game Files</button></div>
       </section>
-
-      <section class="panel" id="work">
-        <div class="ph"><h2>original game · our work</h2></div>
+      <section class="screen" data-screen="about" aria-label="About" hidden>
+      <section class="panel" id="about">
+        <div class="ph"><h2>About</h2><a class="pill" href="#changelog">What's New ›</a></div>
         <div class="pb">
+          <p>This is <b>Need for Speed: High Stakes</b> (PC, 1999, version 4.50 with VEG's Modern Patch beta; <i>Road Challenge</i> in Europe) running in your browser. The game's own code is
+            recompiled to WebAssembly and its Voodoo2 graphics are drawn with WebGL&nbsp;2: the same cars, tracks, physics and music, nothing remade.
+            The game files download once (about 500&nbsp;MB) and stay in this browser.</p>
           <div class="twocol">
             <div>
               <h3 class="minor">untouched: the real nfs4</h3>
@@ -658,40 +905,43 @@ if (location.protocol === 'http:' && /(^|\.)nfs4\.xyz$/.test(location.hostname))
             <div>
               <h3 class="minor">added: what makes it run here</h3>
               <ul class="ticks plus">
-                <li><b>Static recompilation:</b> the game's x86 code, MMX included, is translated to C and WebAssembly, so it runs natively in the browser with no PC emulator.</li>
-                <li><b>Voodoo2 on your GPU:</b> the 3dfx Glide graphics path is redrawn with WebGL 2, keeping the Voodoo fog, depth and blending.</li>
-                <li><b>Single-core scheduling:</b> NFS4 expects one CPU core, so its threads take turns just like on a 1999 PC. That fixes the streamer and deadlock bugs it has on modern machines.</li>
-                <li><b>Internet multiplayer:</b> the game's LAN (IPX) mode now works over the internet. Rooms with passwords, a room browser,
-                  direct browser-to-browser links, lost packets recovered in one tick, and a best-host pick.</li>
+                <li><b>Recompiled</b> from x86 to C and WebAssembly: no PC emulator.</li>
+                <li><b>Voodoo2 on your GPU:</b> Glide redrawn with WebGL&nbsp;2, fog and all, sharper.</li>
+                <li><b>Online over the internet:</b> the LAN mode with rooms, direct links between browsers and a server fallback.</li>
+                <li><b>Browser comfort:</b> one download, controllers, touch controls, lap records.</li>
               </ul>
             </div>
           </div>
+          <dl class="specs">
+            <dt>Browser</dt><dd>Chrome, Edge, Firefox or Safari with WebGL&nbsp;2. Not in Instagram's or Facebook's own browsers.</dd>
+            <dt>Controls</dt><dd>Keyboard like the original; gamepads and wheels (Options); touch controls on phones. Click the picture to capture the mouse, Esc releases it.</dd>
+            <dt>Online</dt><dd>Up to 8 players a room. Keep the game's tab in front while racing: a hidden tab falls behind.</dd>
+          </dl>
+          <div class="about-links">
+            <a class="discord" href="https://discord.gg/sAjTGE7gkw" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z"/></svg><span><b>Join our Discord</b>Help, bug reports, ideas, races</span></a>
+            <div class="more"><b>More races</b>
+              <a href="https://nfs2se.xyz/" target="_blank" rel="noopener"><span>nfs2se.xyz ›</span>Need for Speed II: Special Edition</a>
+              <a href="https://nfs3.xyz/" target="_blank" rel="noopener"><span>nfs3.xyz ›</span>Need for Speed III: Hot Pursuit</a></div>
+            <div class="maker"><b>Created by</b>
+              <a href="https://github.com/mrz944" target="_blank" rel="noopener">Marcin Zadka</a><br>
+              Source on <a href="https://github.com/mrz944/nfs4-web" target="_blank" rel="noopener">GitHub ›</a><br>
+              Built on the <a href="https://github.com/mrz944/nfs3-web" target="_blank" rel="noopener">NFS3 Web</a> runtime</div>
+          </div>
+          <p class="logtoggle"><a href="#" id="log-toggle">Show technical log</a> <span class="muted">(for bug reports: what the page and the game did)</span></p>
+          <div id="log" hidden></div>
           <p class="muted credit-line">Built on the <a href="https://veg.by/en/projects/nfs4/" target="_blank" rel="noopener">NFS4 Modern Patch</a>
-            by VEG (based on 4.50: memory limit, hardware detection and start-up fixes). Your game folder needs this patch.</p>
+            by VEG (based on 4.50: memory limit, hardware detection and start-up fixes).
+            Flags: Twemoji (CC-BY 4.0). Fan-made, not affiliated with Electronic Arts.</p>
         </div>
+      </section>
       </section>
 
-      <section class="panel" id="about">
-        <div class="ph"><h2>read me</h2></div>
-        <div class="pb">
-          <p>This page runs <b>Need for Speed: High Stakes</b> (PC, version 4.50 with the modern patch; <i>Road Challenge</i> in Europe) straight in your browser:
-            the original game code is recompiled to WebAssembly, and the Voodoo2 graphics go through WebGL.
-            You bring your own copy: pick your game folder once and it is kept in this browser's private storage. Nothing is uploaded.</p>
-          <dl class="specs">
-            <dt>Browser</dt><dd>Chrome, Edge, Firefox or Safari with WebGL&nbsp;2</dd>
-            <dt>Controls</dt><dd>Keyboard like the original; click the picture to capture the mouse, Esc releases it</dd>
-            <dt>Online</dt><dd>Up to 8 racers per room, direct browser-to-browser links with relay fallback</dd>
-            <dt>You need</dt><dd>NFS: High Stakes for PC with the <a href="https://veg.by/files/nfs4/" target="_blank" rel="noopener">Modern Patch beta</a> (data and savedata from the CD, the patch on top)</dd>
-            <dt>Storage</dt><dd>About 530&nbsp;MB for the game files, in this browser only</dd>
-          </dl>
-        </div>
-      </section>
     </div>
   </div>
 
   <div class="ticker" aria-hidden="true"><span>
-    <b>NEWS</b> &nbsp;·&nbsp; Online rooms are open: create one, share the link, race &nbsp;·&nbsp;
-    <b>TIP</b> &nbsp;·&nbsp; Host with Positional Updates and nobody feels the host's ping &nbsp;·&nbsp;
+    <b>NEWS</b> &nbsp;·&nbsp; Quick Race finds you a room in one click &nbsp;·&nbsp;
+    <b>TIP</b> &nbsp;·&nbsp; Click Ready in the room: the race starts when two are ready &nbsp;·&nbsp;
     <b>TIP</b> &nbsp;·&nbsp; In Hot Pursuit one of you can be the cop: roadblocks and spike strips included &nbsp;·&nbsp;
     <b>NEWS</b> &nbsp;·&nbsp; Voodoo2 graphics run on your GPU through WebGL 2 &nbsp;·&nbsp;
   </span></div>
@@ -733,7 +983,7 @@ if (location.protocol === 'http:' && /(^|\.)nfs4\.xyz$/.test(location.hostname))
 <button id="fullscreen" type="button" hidden title="Fullscreen (Alt+Enter)" aria-label="Fullscreen"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path class="fs-on" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /><path class="fs-off" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5" /></svg></button>
 <div id="fstip" hidden role="status"><b>Fullscreen on iPhone:</b> Safari only lets videos go fullscreen. Open the Share menu (on iOS 26 tap ⋯ first), choose <b>Add to Home Screen</b> and play from that icon: no address bar, the whole screen.</div>
 <div id="hint" hidden>Click to capture the mouse · Esc releases it · Alt+Enter fullscreen</div>
-<div id="loading" hidden><div><div class="ltitle">high stakes</div><div id="loading-text">Loading the game…</div><div class="lbar"><i></i></div></div></div>
+<div id="loading" hidden><div><div class="ltitle">high stakes</div><div id="loading-text">Loading the game…</div><div class="lbar"><i></i></div><div id="tip" class="ltip"></div></div></div>
 <div id="loadbadge" hidden>Loading…</div>
 <div id="padask" hidden role="dialog" aria-labelledby="padask-title"><div>
   <div class="ltitle" id="padask-title">controller</div>
@@ -883,6 +1133,20 @@ if (location.protocol === 'http:' && /(^|\.)nfs4\.xyz$/.test(location.hostname))
     <div class="ph"><h2 id="changelog-title">What's New</h2><button id="changelog-close" type="button" class="secondary">Close</button></div>
     <div id="changelog-list"></div>
     <p class="clfoot">Changes to nfs4.xyz, day by day. Follow every change in <a href="https://discord.gg/sAjTGE7gkw" target="_blank" rel="noopener">#changelog on Discord</a>.</p>
+  </section>
+</dialog>
+<dialog id="name-dlg" aria-labelledby="name-dlg-title">
+  <section class="panel">
+    <div class="ph"><h2 id="name-dlg-title">Your Name</h2><button id="name-dlg-close" type="button" class="secondary">Done</button></div>
+    <div class="pb">
+      <div class="namebox">
+        <label for="pname">Name</label>
+        <input id="pname" maxlength="10" autocomplete="nickname" placeholder="Player1234" title="Up to 10 letters, digits and . _ - !">
+      </div>
+      <p id="name-hint" class="namehint" hidden></p>
+      <p id="pp-hint" class="namehint" hidden></p>
+      <p class="muted">What the others see in rooms and in the race, and on the lap records. Up to 10 letters and digits.</p>
+    </div>
   </section>
 </dialog>
 <dialog id="player" aria-labelledby="player-title">

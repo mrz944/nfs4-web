@@ -26,6 +26,13 @@ export const CONFIG_SIZE = 0x18a4, MAX_SIZE = 8 << 20;
 // - 0x7c3c04)
 const AT = { track: 0x10e0, laps: 0x10e8, backward: 0x10ec, mirrored: 0x10f0, night: 0x10f4, weather: 0x10f8 };
 const FLAG = { backward: 1, mirrored: 2, night: 4, weather: 8 };
+// NFS3 Web reads the cheat codes, player 1's gearbox, Car Tuning and driving assists from its
+// replay's config copy. NFS4's places in the settings block aren't mapped yet
+// (docs/online-lobby-plan.md, P1): until then a replay says nothing about them.
+export const CHEAT_AT = 0, CHEATS_UNFAIR = 0;
+export const cheatNames = () => '';
+export function replayCar() { return { f: 0 }; }
+export function withGears(buf) { return buf; }
 const PER_HOUR = 30;
 const ID = /^[a-z0-9]{8,16}$/;
 
@@ -35,7 +42,7 @@ export function replayInfo(buf) {
   const u = (k) => buf.readUInt32LE(AT[k]);
   let f = 0;
   for (const k of Object.keys(FLAG)) if (u(k)) f |= FLAG[k];
-  return { track: u('track'), flags: f, laps: u('laps') };
+  return { track: u('track'), flags: f, laps: u('laps'), cheats: CHEAT_AT ? buf[CHEAT_AT] : 0 };
 }
 
 export function createReplays(dir, { players, laps }) {
@@ -73,6 +80,17 @@ export function createReplays(dir, { players, laps }) {
       if (!own.length || own.some((r) => laps.owner(r) !== pl.p)) { send(res, 404, { error: 'no such race' }); return; }
       const r = own[0];
       if (!fits(r)) { send(res, 409, { error: 'another race', info }); return; }
+      // driven with a cheat code on: the race's laps go to the cheats & mods boards, and the replay
+      // isn't kept (the game would play it back without the cheat, so it wouldn't be that race)
+      if (info.cheats & CHEATS_UNFAIR) {
+        const why = 'cheat codes on: ' + cheatNames(info.cheats);
+        if (laps.cheated(race, why)) console.log(`[replays] ${pl.n} (${pl.p}): race ${race}, ${why}: its laps go to the cheats & mods boards`);
+        send(res, 409, { error: 'cheat', why }); return;
+      }
+      // the car's gearbox, tuning and driving assists, for laps from a build that didn't send them
+      // (laps.mjs); laps that sent their tuning sent the rest but (before 2026-12-09) the assists
+      const car = replayCar(buf), set = own.some((l) => l.tu) ? (car.as ? { f: 2048, as: car.as } : null) : car;
+      if (set && laps.carSetup(race, set)) console.log(`[replays] ${pl.n} (${pl.p}): race ${race}, car setup from the replay: flags ${set.f}${set.tu ? `, tuning ${set.tu.join(' ')}` : ''}${set.as ? `, assists ${set.as}` : ''}`);
       if (have.has(race)) { send(res, 200, { ok: true, had: true }); return; }
       try {
         writeFileSync(file(race) + '.tmp', gzipSync(buf, { level: 9 }));
@@ -104,6 +122,7 @@ export function createReplays(dir, { players, laps }) {
     if (!id || !have.has(id)) { res.writeHead(404).end('not found'); return; }
     let body;
     try { body = gunzipSync(readFileSync(file(id))); } catch { res.writeHead(404).end('not found'); return; }
+    if (laps.lapsOfRace(id).some((r) => r.f & 32)) body = withGears(body);   // driven with the smarter automatic
     res.writeHead(200, {
       'Content-Type': 'application/octet-stream', 'Content-Length': body.length, 'Cache-Control': 'public, max-age=86400',
       'Content-Disposition': `attachment; filename="nfs4-${id}.rp4"`, 'Cross-Origin-Resource-Policy': 'same-origin',

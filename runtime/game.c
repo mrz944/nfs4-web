@@ -25,7 +25,19 @@
  *
  * RT_AUTOPILOT=1 (native tests only): the first human's car is driven by the game's AI (its
  * control routine and kind), so a scripted race finishes with real laps. Its replay has no
- * recording: the human control routine is what records the player's car. */
+ * recording: the human control routine is what records the player's car.
+ *
+ * Everything unlocked from the start (the start page's setting, on unless RT_LOCKED=1): the bonus
+ * cars and the tracks a new player has to win. Both are in the settings block, which the game
+ * loads from and saves to savedata (config.dat):
+ *   0x7c480c (+0xc08) the bonus cars won: a car record with bit 0 of +0x378 and a serial (+0x31c)
+ *     below 50 is offered greyed out (0x4737a0) unless its bit here is set: serial 41 the Bonus
+ *     Camaro (bit 0), 42 the Bonus 911 (1), 39 La Niña (2), 20 the Pursuit Camaro (3), 36 the
+ *     Pursuit Diablo (4), 49 the Pursuit La Niña (5). The game's own cheat sets all six (0x4a0389).
+ *   0x7c4810 (+0xc0c) the tracks: 0..6 always offered, 7..18 when their bit is set (0x493a74).
+ *     The tracks cheat sets all bits (0x4a03b1).
+ * Setting them every frame covers a fresh save and the load from config.dat; once the game has
+ * saved them, they stay. */
 #include "rt.h"
 #include <string.h>
 #include <strings.h>
@@ -58,15 +70,36 @@ static uint32_t car_ptr(int k) {
 typedef struct { int track, laps, flags; } Race;
 extern int game_race(Race *r);
 
+/* The lap's car setup for the boards (laps.mjs FLAG): the gearbox, 512 manual, 1024 automatic,
+ * from the player's settings (player 1 at 0x7c4b30, player 2 at 0x7c4b84, 0x54 apart: gearbox
+ * +0x18, 0 manual 1 automatic; online every machine's own player is player 1, 0x7c4bec >= 2), and
+ * the driving assists, 2048 with their bits (1 braking, 2 collision recovery, 4 traction: the
+ * Driving Assists screen's 0x7c4cb4, 0x7c4cb8, 0x7c4cbc, Off 0 On 1). */
+#define PLAYER1 0x7c4b30u
+#define PLAYER_SIZE 0x54u
+#define PLAYER_TRANS 0x18u
+#define NET_MODE 0x7c4becu
+#define ASSIST_BRAKE 0x7c4cb4u
+static int lap_setup(uint32_t car, int *as) {
+    int h = (int)RD32(car + CAR_HUMAN), online = (int)RD32(NET_MODE) >= 2;
+    uint32_t pl = PLAYER1 + (online || h != 1 ? 0 : PLAYER_SIZE);
+    int f = RD32(pl + PLAYER_TRANS) ? 1024 : 512;
+    *as = (RD32(ASSIST_BRAKE) ? 1 : 0) | (RD32(ASSIST_BRAKE + 4) ? 2 : 0) | (RD32(ASSIST_BRAKE + 8) ? 4 : 0);
+    if (*as) f |= 2048;
+    return f;
+}
+
 static void lap_report(uint32_t car, int lap, uint32_t ticks) {
     Race r = { -1, 0, 0 };
     game_race(&r);
+    int as = 0;
+    r.flags |= lap_setup(car, &as);
     uint32_t code = RD32(car + CAR_CODE);
     char cc[5] = {0}; memcpy(cc, &code, 4);
     for (int i = 0; i < 4; i++) if (cc[i] < 32 || cc[i] > 126) cc[i] = '?';
     rt_log("game: lap %d/%d %u:%02u.%02u (track %d, flags %#x, car %s)", lap, r.laps, ticks / 64 / 60, ticks / 64 % 60, ticks % 64 * 100 / 64, r.track, r.flags, cc);
 #ifdef __EMSCRIPTEN__
-    MAIN_THREAD_ASYNC_EM_ASM({ if (Module.onLap) Module.onLap($0, $1, $2, $3, $4, $5); }, r.track, r.flags, (int)code, lap, r.laps, (int)ticks);
+    MAIN_THREAD_ASYNC_EM_ASM({ if (Module.onLap) Module.onLap($0, $1, $2, $3, $4, $5, null, $6); }, r.track, r.flags, (int)code, lap, r.laps, (int)ticks, as);
 #endif
 }
 
@@ -156,10 +189,22 @@ static void pad_controls(void) {
     done = 1;
 }
 
+#define BONUS_CARS 0x7c480cu
+#define TRACKS_WON 0x7c4810u
+static void unlock_all(void) {
+    static int locked = -1;
+    if (locked < 0) { const char *e = getenv("RT_LOCKED"); locked = e && atoi(e); if (!locked) rt_log("game: everything unlocked (bonus cars and tracks)"); }
+    if (locked) return;
+    if ((RD32(BONUS_CARS) & 0x3f) != 0x3f) WR32(BONUS_CARS, RD32(BONUS_CARS) | 0x3f);
+    if ((RD32(TRACKS_WON) & 0x7ffff) != 0x7ffff) WR32(TRACKS_WON, RD32(TRACKS_WON) | 0x7ffff);
+}
+
 void game_frame(void) {
+    unlock_all();
     pad_controls();
     autopilot();
     lap_watch();
+    { extern void autopilot_frame(void); autopilot_frame(); }   /* the online race's menus (autopilot.c) */
 }
 
 /* The race's settings: in the game's settings block at 0x7c3c04 (the one its code reads; copies
