@@ -182,6 +182,7 @@ void game_frame(void) {
     pad_controls();
     autopilot();
     lap_watch();
+    { extern void autopilot_frame(void); autopilot_frame(); }   /* the online race's menus (autopilot.c) */
 }
 
 /* The race's settings: in the game's settings block at 0x7c3c04 (the one its code reads; copies
