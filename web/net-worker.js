@@ -11,17 +11,25 @@
 // once the game runs, {peers: [[id, onPage], ...]} whenever links change (onPage: the page
 // sends to that peer's direct link itself), {token} after the page resumed its place.
 // To the page: {dcOpen: id}, {dcClosed: id}, {attached}, {closed}, {error},
-// {stats: {id: [tx, txRelay, rx, rxRelay, gaps, recovered]}} every 2 s (gaps: packets missing
-// from the direct link, recovered: of those, carried by a later message).
+// {stats: {id: [tx, txRelay, rx, rxRelay, gaps, recovered, maxGap, lastAgo]}} every 2 s (gaps:
+// packets missing from the direct link, recovered: of those, carried by a later message; maxGap:
+// the longest time between two packets in, ms; lastAgo: ms since the last one).
 import { frame, unframe } from './net.js';
 
 let H32, U8, OUT, IN, ws = null, open = false, url = '', token = '';
 let peers = new Map();                 // id -> the page sends to this one's direct link
 const dcs = new Map();                 // id -> { dc, tx, rx }
-const stats = new Map();               // id -> [tx, txRelay, rx, rxRelay, gaps, recovered]
+const stats = new Map();               // id -> [tx, txRelay, rx, rxRelay, gaps, recovered, maxGap]
+const lastIn = new Map();              // id -> when its last packet came in
 const BCAST = 'ffffffffffff';
 const RING = (base) => ({ head: base >> 2, tail: (base >> 2) + 1, cap: 0, data: base + 16 });
-const count = (id, k, n = 1) => { let s = stats.get(id); if (!s) stats.set(id, (s = [0, 0, 0, 0, 0, 0])); s[k] += n; };
+const count = (id, k, n = 1) => { let s = stats.get(id); if (!s) stats.set(id, (s = [0, 0, 0, 0, 0, 0, 0])); s[k] += n; };
+// a packet from id came in: the time since the one before (for the lag log's maxgap)
+const arrived = (id) => {
+  const now = performance.now(), was = lastIn.get(id);
+  lastIn.set(id, now);
+  if (was != null) { count(id, 6, 0); const s = stats.get(id); s[6] = Math.max(s[6], now - was); }
+};
 const hexOf = (f) => { let s = ''; for (let i = 0; i < 6; i++) s += f[i].toString(16).padStart(2, '0'); return s; };
 const unhex = (s) => Uint8Array.from(s.match(/../g), (h) => parseInt(h, 16));
 
@@ -31,7 +39,7 @@ function connect() {
   ws.onmessage = (e) => {
     if (typeof e.data === 'string') { const m = JSON.parse(e.data); if (m.t === 'attached') { open = true; postMessage({ attached: true }); } else if (m.t === 'error') postMessage({ error: m.error }); return; }
     const f = new Uint8Array(e.data);
-    if (f.length > 6) { count(hexOf(f), 3); toGame(f.subarray(0, 6), f.subarray(6)); }
+    if (f.length > 6) { const id = hexOf(f); count(id, 2); count(id, 3); arrived(id); toGame(f.subarray(0, 6), f.subarray(6)); }
   };
   ws.onclose = () => { open = false; postMessage({ closed: true }); setTimeout(connect, 1000); };
 }
@@ -47,7 +55,7 @@ function addDc(id, dc) {
   dc.onerror = () => {};
   dc.onmessage = (ev) => {
     const g = q.rx.gaps, r = q.rx.recovered;
-    for (const pkt of unframe(q.rx, new Uint8Array(ev.data))) { count(id, 2); toGame(src, pkt); }
+    for (const pkt of unframe(q.rx, new Uint8Array(ev.data))) { count(id, 2); arrived(id); toGame(src, pkt); }
     if (q.rx.gaps !== g) count(id, 4, q.rx.gaps - g);
     if (q.rx.recovered !== r) count(id, 5, q.rx.recovered - r);
   };
@@ -111,8 +119,13 @@ onmessage = (e) => {
     OUT.cap = H32[OUT.head + 2] >>> 0; IN.cap = H32[IN.head + 2] >>> 0;
     url = d.init.url; token = d.init.token;
     connect(); loop();
-    setInterval(() => { if (stats.size) { postMessage({ stats: Object.fromEntries(stats) }); stats.clear(); } }, 2000);
+    setInterval(() => {
+      if (!stats.size) return;
+      const now = performance.now();
+      for (const [id, s] of stats) s[7] = lastIn.has(id) ? Math.round(now - lastIn.get(id)) : -1;
+      postMessage({ stats: Object.fromEntries(stats) }); stats.clear();
+    }, 2000);
   }
-  if (d.peers) { peers = new Map(d.peers); for (const id of [...dcs.keys()]) if (!peers.has(id)) { try { dcs.get(id).dc.close(); } catch {} dcs.delete(id); } }
+  if (d.peers) { peers = new Map(d.peers); for (const id of [...dcs.keys()]) if (!peers.has(id)) { try { dcs.get(id).dc.close(); } catch {} dcs.delete(id); lastIn.delete(id); } }
   if (d.token) token = d.token;                    // the page resumed its place with a new token
 };

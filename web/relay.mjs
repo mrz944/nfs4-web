@@ -12,6 +12,9 @@
 //   -> {t:'list'}                         <- {t:'rooms', rooms:[...]} now and on every change (room browser)
 //   -> {t:'create', room:{name, password, max, listed}, name, build}
 //   -> {t:'hello', room, name, password, mustExist, build}
+//   -> {t:'quick', name, build, mods, race}   (Quick Race: the fullest listed room that is waiting
+//                                         and open to us, else a new one with that race; answered
+//                                         like hello)
 //                                         <- {t:'welcome', id, room, info, peers:[{id,name,state}], token} | {t:'error', code, error}
 //      build: the page's game build; a room only takes members of the build it was made with
 //      (different builds desync in a race). Names: see cleanName().
@@ -27,10 +30,12 @@
 //   -> {t:'ping', ts, rtt}                <- {t:'pong', ts}                (rtt = the client's last round trip to us)
 //   -> {t:'info', data}                   <- {t:'info', from, data}        (to the room: ping tables)
 //   -> binary [dst node 6][payload]       <- binary [src node 6][payload]  (dst ff.. = everyone)
+// The room as the race's lobby (race settings, cars, Ready, chat, countdown, host): lobby.mjs.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer as createTcpServer } from 'node:net';
 import { appendFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { addChat, autoWord, changeMe, changeRace, chatLine, gameState, go, hold, lobbyInit, lobbyState, memberBack, memberLeft, memberView, modsOk, raceChanged, raceResults, recount, roomRace, say, sendPhase, stopTimers } from './lobby.mjs';
 
 const rooms = new Map();         // code -> Room
 const watchers = new Set();      // clients looking at the room browser
@@ -52,9 +57,13 @@ const build = (v) => String(v ?? '').replace(/[^\w.:-]/g, '').slice(0, 80);
 // restart); with no build known (build-info.json missing or unreadable) nobody gets a room.
 let current = '';
 const replaced = new Map();                        // build -> when it was replaced
+// a build tag as the page makes it: its time, ':', the first 8 hex digits of the game's hash.
+// Anything else (a manifest missing a field gave ':') is never served.
+const BUILD_TAG = /^[\w.:-]+:[0-9a-f]{8}$/;
 export function servedBuild(b) {
   b = build(b);
-  if (!b || b === current) return;
+  if (!BUILD_TAG.test(b)) { if (b) console.log(`[relay] not a build tag, ignored: ${b}`); return; }
+  if (b === current) return;
   if (current) replaced.set(current, Date.now());
   replaced.delete(b); current = b;
   console.log(`[relay] serving build ${b}`);
@@ -84,6 +93,21 @@ function logNet(o) {
   if (!playLog) return;
   try { appendFileSync(join(playLog, `net-${new Date().toISOString().slice(0, 7)}.jsonl`), JSON.stringify({ t: Date.now(), ...o }) + '\n'); } catch {}
 }
+// what the server turned away: WebSockets the relay refused (by reason) and addresses that weren't
+// there (serve.mjs). Counted, and written every 10 minutes as one line to http-*.jsonl next to the
+// play log, so the tunnel's 503s and 404s can be explained (summed up in /__stats).
+export const refusals = new Map(), misses = new Map();
+export function countTurnedAway(m, key) {
+  if (!m.has(key) && m.size >= 300) key = '(others)';
+  m.set(key, (m.get(key) || 0) + 1);
+}
+export function flushTurnedAway() {
+  if (!playLog || (!refusals.size && !misses.size)) return;
+  const obj = (m) => Object.fromEntries([...m].sort((a, b) => b[1] - a[1]));
+  try { appendFileSync(join(playLog, `http-${new Date().toISOString().slice(0, 7)}.jsonl`), JSON.stringify({ t: Date.now(), refused: obj(refusals), missing: obj(misses) }) + '\n'); } catch {}
+  refusals.clear(); misses.clear();
+}
+setInterval(flushTurnedAway, 600e3).unref();
 const onRoom = new Set();          // listeners for new listed rooms (push notifications)
 export const onRoomCreated = (f) => onRoom.add(f);
 const tokens = new Map();          // token -> Client, for the network worker's socket
@@ -154,6 +178,7 @@ function newRoom(code, { name, password, max, listed } = {}, owner = '', b = '')
     max: Math.min(MAX_ROOM, Math.max(2, Number(max) || MAX_ROOM)),
     salt, pass: pw ? hashPw(salt, pw) : null, members: new Map(), build: b,
   };
+  lobbyInit(room);
   rooms.set(code, room);
   return room;
 }
@@ -166,7 +191,8 @@ function newId(room) {
 const roomInfo = (r) => ({
   code: r.code, name: r.name, host: r.owner, locked: !!r.pass, max: r.max, created: r.created,
   racing: [...r.members.values()].some((c) => c.state === 'game'),
-  players: [...r.members.values()].map((c) => ({ name: c.name, rtt: c.rtt, state: c.state, ...(c.p ? { p: c.p } : {}), ...(c.cc ? { cc: c.cc } : {}) })),
+  players: [...r.members.values()].map((c) => ({ name: c.name, rtt: c.rtt, state: c.state, ready: !!c.ready, ...(c.p ? { p: c.p } : {}), ...(c.cc ? { cc: c.cc } : {}) })),
+  race: roomRace(r),
 });
 
 // room browser updates: soon after any change, and every few seconds for the pings
@@ -215,14 +241,19 @@ class Client {
     if (players.nameState(name).state === 'taken') { this.fail('name', `${name} is another player's name. Reload the page, or pick another name.`); return false; }
     return true;
   }
-  enter(room, name) {
+  // mods: the Mods setting the page came in with (also on this socket after another room)
+  enter(room, name, mods) {
     this.room = room; this.name = this.playerName || cleanName(name) || 'Player'; this.id = newId(room); this.state = 'lobby';
+    this.ready = false; this.auto = 0;        // a new room (also on this socket after another one): Ready again there
+    this.mods = mods === true;
     this.token = randomBytes(12).toString('hex'); tokens.set(this.token, this);
     const peers = [...room.members.values()].map((c) => ({ id: c.id, name: c.name, state: c.state, cc: c.cc }));
     room.members.set(this.id, this);
-    if (!room.owner) room.owner = this.name;
-    this.json({ t: 'welcome', id: this.id, room: room.code, info: roomInfo(room), peers, token: this.token, cc: this.cc });
-    for (const c of room.members.values()) if (c !== this) c.json({ t: 'join', id: this.id, name: this.name, cc: this.cc });
+    if (!room.ownerId) { room.ownerId = this.id; room.owner = this.name; }
+    this.json({ t: 'welcome', id: this.id, room: room.code, info: roomInfo(room), peers, token: this.token, cc: this.cc, lobby: lobbyState(room) });
+    for (const c of room.members.values()) if (c !== this) c.json({ t: 'join', id: this.id, name: this.name, cc: this.cc, me: memberView(this) });
+    say(room, `${this.name} joined.`);
+    memberBack(room, this);
     console.log(`[relay] ${this.label} joined ${room.code} "${room.name}" as ${this.id} (${this.name}), ${room.members.size}/${room.max}`);
     roomsChanged();
   }
@@ -233,20 +264,37 @@ class Client {
     if (this.binFor && m.t !== 'ping') return;                   // a network worker's socket only carries packets
     if (m.t === 'list') {
       watchers.add(this);
-      this.json({ t: 'rooms', rooms: [...rooms.values()].filter((r) => r.listed).map(roomInfo) });
-    } else if ((m.t === 'create' || m.t === 'hello') && !this.id && !this.native && !current) {
+      this.json({ t: 'rooms', rooms: [...rooms.values()].filter((r) => r.listed).map(roomInfo), cc: this.cc });   // cc: the visitor's own flag
+    } else if ((m.t === 'create' || m.t === 'hello' || m.t === 'quick') && !this.id && !this.native && !current) {
       this.fail('busy', 'The server can\'t check the game version right now. Try again in a few minutes.');
-    } else if ((m.t === 'create' || m.t === 'hello') && !this.id && !this.native && !buildServed(build(m.build))) {
+    } else if ((m.t === 'create' || m.t === 'hello' || m.t === 'quick') && !this.id && !this.native && !buildServed(build(m.build))) {
       this.fail('version', 'This page runs another version of the game. Reload the page to update.');
-    } else if ((m.t === 'create' || m.t === 'hello') && !this.id && badName(cleanName(m.name))) {
+    } else if ((m.t === 'create' || m.t === 'hello' || m.t === 'quick') && !this.id && badName(cleanName(m.name))) {
       this.fail('name', 'Please pick another name.');
-    } else if ((m.t === 'create' || m.t === 'hello') && !this.id && !this.who(m)) {
+    } else if ((m.t === 'create' || m.t === 'hello' || m.t === 'quick') && !this.id && !this.who(m)) {
       // refused: who() said why
     } else if (m.t === 'create' && !this.id) {
       if (rooms.size >= LIMIT.rooms) return this.fail('busy', 'The server is full right now. Try again in a few minutes.');
       const room = newRoom(newCode(), m.room || {}, cleanName(m.name) || 'Player', build(m.build));
-      this.enter(room, m.name);
+      if (typeof m.mods === 'boolean') room.mods = m.mods;
+      this.enter(room, m.name, m.mods);
       if (room.listed) for (const f of onRoom) try { f(roomInfo(room)); } catch {}
+    } else if (m.t === 'quick' && !this.id) {
+      // open to us: listed, no password, same game build, room left, not racing (nor anyone in it
+      // playing from the game's own menus), our Mods setting, and not one we were removed from
+      const b = build(m.build), mods = !!m.mods, now = Date.now();
+      const open = (r) => r.listed && !r.pass && (!r.build || !b || r.build === b) && r.members.size < r.max
+        && (r.phase === 'waiting' || r.phase === 'countdown') && !(r.kicked.get(this.p || this.label) > now)
+        && ![...r.members.values()].some((c) => c.state === 'game')
+        && (r.mods != null ? r.mods === mods : [...r.members.values()].every((c) => c.mods == null || !!c.mods === mods));
+      const room = [...rooms.values()].filter(open).sort((x, y) => y.members.size - x.members.size || x.created - y.created)[0];
+      if (room) { this.enter(room, m.name, mods); return; }
+      if (rooms.size >= LIMIT.rooms) return this.fail('busy', 'The server is full right now. Try again in a few minutes.');
+      const name = cleanName(m.name) || 'Player';
+      const fresh = newRoom(newCode(), { name: `${name}'s race`, listed: true, max: MAX_ROOM }, name, b);
+      changeRace(fresh.race, m.race); fresh.mods = mods;
+      this.enter(fresh, m.name, mods);
+      for (const f of onRoom) try { f(roomInfo(fresh)); } catch {}
     } else if (m.t === 'hello' && !this.id) {
       const code = String(m.room || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 32);
       if (!code) return this.fail('noroom', 'No room given.');
@@ -255,9 +303,11 @@ class Client {
         if (m.mustExist) return this.fail('gone', 'This room no longer exists.');
         if (rooms.size >= LIMIT.rooms) return this.fail('busy', 'The server is full right now. Try again in a few minutes.');
         room = newRoom(code, { name: code, listed: false }, '', build(m.build));     // native test builds: RT_ROOM=name
+        if (typeof m.mods === 'boolean') room.mods = m.mods;
       }
       if (room.build && build(m.build) && room.build !== build(m.build))
         return this.fail('version', 'This room runs another version of the game. Reload the page to update, or ask the room to reload.');
+      if ((room.kicked.get(this.p || this.label) || 0) > Date.now()) return this.fail('kicked', 'You were removed from this room. Try again in a few minutes.');
       if (room.members.size >= room.max) return this.fail('full', 'This room is full.');
       if (room.pass) {
         const given = hashPw(room.salt, clean(m.password, 64));
@@ -266,7 +316,7 @@ class Client {
           return this.fail('password', m.password ? 'Wrong password.' : 'This room needs a password.');
         }
       }
-      this.enter(room, m.name);
+      this.enter(room, m.name, m.mods);
     } else if (m.t === 'leave') {
       this.gone();
     } else if (m.t === 'attach' && !this.id) {
@@ -285,13 +335,83 @@ class Client {
       if (this.state === 'game' && was !== 'game') this.gameSince = Date.now();
       if (this.state !== 'game' && was === 'game') { logPlay(this.name, (Date.now() - this.gameSince) / 1000, this.p); this.gameSince = 0; }
       for (const c of this.room.members.values()) if (c !== this) c.json({ t: 'state', id: this.id, state: this.state });
+      if (this.state !== was) gameState(this.room);
       roomsChanged();
     } else if (m.t === 'signal' && this.id) {
       const s = JSON.stringify({ t: 'signal', from: this.id, data: m.data });
       if (s.length < 16384) this.room.members.get(String(m.to))?.sendText(s);
     } else if (m.t === 'info' && this.id) {
       const s = JSON.stringify({ t: 'info', from: this.id, data: m.data });
-      if (s.length < 2048) for (const c of this.room.members.values()) if (c !== this) c.sendText(s);
+      if (s.length < 2048) {
+        for (const c of this.room.members.values()) if (c !== this) c.sendText(s);
+        const d = m.data || {}, num = (o) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([, v]) => Number.isFinite(v)).slice(0, 8));
+        this.info = { rtt: num(d.rtt), fps: Number.isFinite(d.fps) ? d.fps : undefined,
+          links: Object.fromEntries(Object.entries(d.links && typeof d.links === 'object' ? d.links : {}).filter(([, v]) => ['direct', 'turn', 'relay'].includes(v)).slice(0, 8)) };
+      }
+    } else if (m.t === 'race' && this.id) {
+      const room = this.room;
+      if (room.ownerId !== this.id || room.phase === 'launch' || room.phase === 'racing') return;
+      const changed = changeRace(room.race, m.race);
+      if (!changed.length) return;
+      for (const c of room.members.values()) c.json({ t: 'race', race: room.race });
+      raceChanged(room, this.name, changed);
+      roomsChanged();
+    } else if (m.t === 'me' && this.id) {
+      const was = !!this.ready, out = changeMe(this, m);
+      if (!Object.keys(out).length) return;
+      if (this.ready && !modsOk(this.room, this)) {              // Ready (or still) with the other Mods setting
+        this.ready = false;
+        this.json({ t: 'chat', line: { sys: true, ts: Date.now(), text: `This room races with Mods ${this.room.mods ? 'on' : 'off'}: turn them ${this.room.mods ? 'on' : 'off'} in Options to race here.` } });
+      }
+      for (const c of this.room.members.values()) c.json({ t: 'me', id: this.id, ...memberView(this) });
+      if (!!this.ready !== was) { say(this.room, `${this.name} is ${this.ready ? 'ready' : 'not ready'}.`); recount(this.room, this.ready); roomsChanged(); }
+      if ('mods' in out && this.room.phase === 'launch') gameState(this.room);   // a player in the launch with the other Mods now: it's off
+    } else if (m.t === 'name' && this.id) {
+      // a new name while in the room: a player with a key gets the name its key has now (set over
+      // /__name), anyone else the one sent, if it's allowed and not another player's
+      let n;
+      if (players && this.p) n = players.nameOf(this.p);
+      else {
+        n = cleanName(m.name);
+        if (!n || badName(n) || (players && players.nameState(n).state === 'taken')) return;
+      }
+      if (!n || n === this.name) return;
+      const old = this.name;
+      this.name = n; if (this.p) this.playerName = n;
+      if (this.room.ownerId === this.id) this.room.owner = n;
+      for (const c of this.room.members.values()) c.json({ t: 'name', id: this.id, name: n });
+      say(this.room, `${old} is now ${n}.`);
+      roomsChanged();
+    } else if (m.t === 'auto' && this.id) {
+      // only from a player in the launch going on, about that launch (a late word from one the
+      // room called off would count for the next)
+      const st = Number(m.state), l = this.room.launch;
+      if (!l || m.launch !== l.id || !l.seats.includes(this.id)) return;
+      if (!Number.isInteger(st) || st < 0 || st > 9 || st === this.auto) return;
+      this.auto = st;
+      for (const c of this.room.members.values()) if (c !== this) c.json({ t: 'auto', id: this.id, state: st });
+      autoWord(this.room, this, st);
+    } else if (m.t === 'results' && this.id) {
+      raceResults(this.room, this, m);
+    } else if (m.t === 'chat' && this.id) {
+      const line = chatLine(this, m.text);
+      if (line) addChat(this.room, line);
+    } else if ((m.t === 'go' || m.t === 'hold') && this.id && this.room.ownerId === this.id) {
+      (m.t === 'go' ? go : hold)(this.room, this.name);
+    } else if (m.t === 'pin' && this.id && this.room.ownerId === this.id) {
+      const id = m.id == null ? null : String(m.id);
+      if (id !== null && !this.room.members.has(id)) return;
+      this.room.pin = id;
+      say(this.room, id ? `${this.room.members.get(id).name} will host.` : 'The site picks the host again.');
+      sendPhase(this.room);
+    } else if (m.t === 'kick' && this.id && this.room.ownerId === this.id) {
+      const c = this.room.members.get(String(m.id));
+      if (!c || c === this) return;
+      this.room.kicked.set(c.p || c.label, Date.now() + 10 * 60e3);
+      if (this.room.kicked.size > 200) this.room.kicked.clear();
+      c.json({ t: 'kicked' });
+      say(this.room, `${this.name} removed ${c.name} from the room.`);
+      c.gone(true);
     } else if (m.t === 'ping') {
       if (Number.isFinite(m.rtt)) this.rtt = Math.round(m.rtt);
       this.json({ t: 'pong', ts: m.ts });
@@ -311,7 +431,7 @@ class Client {
   adopt(old) {
     clearTimeout(old.awayTimer); old.awayTimer = null;
     tokens.delete(old.token);
-    for (const k of ['id', 'room', 'name', 'p', 'rtt', 'state', 'gameSince', 'bin', 'binClient']) this[k] = old[k];
+    for (const k of ['id', 'room', 'name', 'p', 'rtt', 'state', 'gameSince', 'bin', 'binClient', 'car', 'trans', 'color', 'ready', 'dl', 'mods', 'auto', 'info', 'chatLast', 'chatText', 'chatTimes']) this[k] = old[k];
     this.cc ||= old.cc;
     if (this.binClient) this.binClient.binFor = this;
     this.token = randomBytes(12).toString('hex'); tokens.set(this.token, this);
@@ -320,7 +440,7 @@ class Client {
     Object.assign(old, { id: null, room: null, token: null, bin: null, binClient: null });
     old.close('replaced by a resumed connection');                 // if it was still open
     const peers = [...this.room.members.values()].filter((c) => c !== this).map((c) => ({ id: c.id, name: c.name, state: c.state, cc: c.cc }));
-    this.json({ t: 'welcome', resumed: true, id: this.id, room: this.room.code, info: roomInfo(this.room), peers, token: this.token, cc: this.cc });
+    this.json({ t: 'welcome', resumed: true, id: this.id, room: this.room.code, info: roomInfo(this.room), peers, token: this.token, cc: this.cc, lobby: lobbyState(this.room) });
     console.log(`[relay] ${this.label} resumed ${this.id} (${this.name}) in ${this.room.code} after ${away} ms`);
     logNet({ ev: 'resume', id: this.id, n: this.name, ...(this.p ? { p: this.p } : {}), room: this.room.code, away, state: this.state });
   }
@@ -334,7 +454,7 @@ class Client {
     }, LIMIT.graceMs);
     this.awayTimer.unref?.();
   }
-  gone() {
+  gone(kicked = false) {
     if (!this.id) return;
     clearTimeout(this.awayTimer); this.awayTimer = null;
     if (this.state === 'game' && this.gameSince) logPlay(this.name, (Date.now() - this.gameSince) / 1000, this.p);
@@ -342,8 +462,10 @@ class Client {
     const room = this.room;
     room.members.delete(this.id);
     for (const c of room.members.values()) c.json({ t: 'leave', id: this.id });
-    if (room.owner === this.name) room.owner = room.members.values().next().value?.name || '';
-    if (!room.members.size) rooms.delete(room.code);
+    if (room.members.size) {
+      if (!kicked) say(room, `${this.name} left.`);
+      memberLeft(room, this);
+    } else { stopTimers(room); rooms.delete(room.code); }
     console.log(`[relay] ${this.id} (${this.name}) left ${room.code}`);
     this.id = null; this.room = null;
     roomsChanged();
@@ -370,7 +492,10 @@ export function handleUpgrade(req, socket) {
   const key = req.headers['sec-websocket-key'];
   if (!key || (req.headers.upgrade || '').toLowerCase() !== 'websocket') { socket.destroy(); return; }
   const ip = clientIp(req);
-  if (notOurPage(req, { ws: true }) || clientCount >= LIMIT.clients || (perIp.get(ip) || 0) >= LIMIT.perIp) {
+  const refused = notOurPage(req, { ws: true }) ? `not this site's page: ${clean(req.headers.origin, 60) || 'no Origin'}, ${clean(req.headers['user-agent'], 40) || 'no User-Agent'}` : clientCount >= LIMIT.clients ? 'server full'
+    : (perIp.get(ip) || 0) >= LIMIT.perIp ? `${LIMIT.perIp} connections from one address already` : '';
+  if (refused) {
+    countTurnedAway(refusals, refused);
     socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n'); return;
   }
   clientCount++; perIp.set(ip, (perIp.get(ip) || 0) + 1);
@@ -479,5 +604,6 @@ export function liveSummary() {
     if (c.state === 'game') racing++; else lobby++;
     if (r.listed) names.push({ n: c.name, racing: c.state === 'game' });
   }
-  return { racing, lobby, rooms: [...rooms.values()].filter((r) => r.listed).length, names: names.slice(0, 40) };
+  // site: pages open on this server right now (each page's socket watches the room list)
+  return { racing, lobby, site: watchers.size, rooms: [...rooms.values()].filter((r) => r.listed).length, names: names.slice(0, 40) };
 }

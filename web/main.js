@@ -85,14 +85,20 @@ function track(e, d = {}) {
 const pageT0 = Date.now();
 let playStats = { played: false, frames: 0, ms: 0 };
 // "Open in Chrome" from an in-app browser can't carry #room=… (an intent link's # is its own),
-// so it comes as ?room=…: back into the hash before anything reads it
+// so it comes as ?room=…: back into the hash before anything reads it. It also carries ?from=app,
+// so the view event can count who made it out of the app (see showInApp); that goes too.
+const fromApp = new URLSearchParams(location.search).get('from') === 'app';
 {
-  const q = new URLSearchParams(location.search), r = q.get('room');
-  if (r && !location.hash) { q.delete('room'); const s = q.toString(); history.replaceState(null, '', location.pathname + (s ? '?' + s : '') + '#room=' + encodeURIComponent(r)); }
+  const q = new URLSearchParams(location.search), r = q.get('room'), moveRoom = !!r && !location.hash;
+  if (moveRoom || fromApp) {
+    q.delete('from'); if (moveRoom) q.delete('room');
+    const s = q.toString();
+    history.replaceState(null, '', location.pathname + (s ? '?' + s : '') + (moveRoom ? '#room=' + encodeURIComponent(r) : location.hash));
+  }
 }
 // the game download, for the end-of-visit event: how far it got, and what the page told the visitor
 const dl = { state: 'none', got: 0, total: 0, notice: '' };
-track('view', { w: innerWidth, h: innerHeight, lang: navigator.language, room_link: !!location.hash.match(/room=/) });
+track('view', { w: innerWidth, h: innerHeight, lang: navigator.language, room_link: !!location.hash.match(/room=/), ...(fromApp ? { from_app: true } : {}) });
 window.addEventListener('pagehide', () => track('end', {
   secs: (Date.now() - pageT0) / 1000, played: playStats.played, fps: playStats.ms ? playStats.frames * 1000 / playStats.ms : 0,
   dl: dl.state, dl_pct: dl.total ? Math.floor(dl.got / dl.total * 100) : 0, notice: dl.notice, hidden: document.hidden,
@@ -108,9 +114,18 @@ import { Net } from './net.js';
 import { openWritable, writeFile } from './opfs.js';
 import { WORDS } from './words.js';
 import { raceTracker, sendLateReplay, watchReplay } from './replay-watch.js';
+import { setupRoom } from './room.js';
 
 const GAME_DIR = 'nfs4';
 const net = new Net();
+// network worker (net-worker.js): the game's packets, direct and relayed, bypass the main thread.
+// Off by default until it has been tried in real races: ?networker=1 turns it on (remembered),
+// ?networker=0 off. Read before anything joins a room: a link made before it stays on the page.
+try {
+  const q = new URLSearchParams(location.search).get('networker');
+  if (q != null) localStorage.setItem('nfs4.networker', q === '1' ? '1' : '0');
+  net.useWorker = localStorage.getItem('nfs4.networker') === '1';
+} catch {}
 const roomFromHash = () => (new URLSearchParams(location.hash.slice(1)).get('room') || '').toLowerCase().replace(/[^a-z0-9-]/g, '');
 const roomLink = (r) => `${location.origin}${location.pathname}#room=${r}`;
 let buildInfo = null;
@@ -198,6 +213,11 @@ async function fetchIndex(base) {
     }
   }
 }
+// the tab's title while the page is in a background tab: how far the download got, then that the
+// game is ready (people switch tabs during the download and forget it). Back on the page: as before.
+const pageTitle = document.title;
+const tabTitle = (what) => { const t = document.hidden ? `${what} · ${pageTitle}` : pageTitle; if (document.title !== t) document.title = t; };
+document.addEventListener('visibilitychange', () => { if (!document.hidden) document.title = pageTitle; });
 async function importPack(base) {
   status('Checking the game download…');
   // DecompressionStream: Safari 16.4 (iOS 16.4) and newer
@@ -257,9 +277,11 @@ async function importPack(base) {
   const show = () => {
     dl.got = got;
     $('progress').value = got / idx.gz;
-    const secs = (performance.now() - t0) / 1000;
+    const secs = (performance.now() - t0) / 1000, left = secs > 5 && rate() > 0 ? (idx.gz - got) / rate() : 0;
     status(`Downloading the game files… ${(got / MB).toFixed(0)} / ${(idx.gz / MB).toFixed(0)} MB` + (secs > 2 && rate() > 0 ? ` · ${(rate() / MB).toFixed(1)} MB/s` : '')
+      + (left ? ` · ${left < 60 ? 'less than a minute' : `about ${Math.round(left / 60)} min`} left` : '')
       + (onPhone() ? ' · Keep this page open: it carries on where it stopped.' : ''));
+    tabTitle(`${Math.floor(got / idx.gz * 100)}%`);
   };
   if (got) log(`game pack ${idx.id}: resuming, ${doneChunks.size}/${idx.chunks.length} chunks already here`);
   // the screen stays on while it downloads (a locked phone stops it); asked again after the page was away
@@ -322,10 +344,14 @@ async function importPack(base) {
         const err = lastErr;
         let free = -1;
         try { const e2 = await navigator.storage.estimate(); free = ((e2.quota || 0) - (e2.usage || 0)) / MB; } catch {}
+        // the disk full: Chrome's estimate() still says 10 GB free then, so the check before the
+        // download can't see it. What's left to unpack, with a margin.
+        const needMb = Math.ceil(sizeOf(idx.chunks.filter((x) => !doneChunks.has(x.name))) / MB) + 50;
         // storage refusing the files (Safari words it "unknown transient reason (e.g. out of memory)")
-        const full = /QuotaExceeded|UnknownError|NoModificationAllowed|InvalidState/.test(err.name) ? ' The browser would not store the files: free some disk space, leave private browsing, or close other tabs with this page.' : '';
-        const out = new Error(`Download failed: ${err.message}.${full} Reload to continue where it stopped.`);
-        out.info = { name: err.name, chunk: c.name, file, free_mb: Math.round(free), hidden: document.hidden, pct: Math.floor(got / idx.gz * 100) };
+        const out = /QuotaExceeded/.test(err.name)
+          ? new Error(`Download stopped: the disk is full. Free about ${needMb} MB of disk space (on Windows usually on drive C:), then reload: the download carries on where it stopped.`)
+          : new Error(`Download failed: ${err.message}.${/UnknownError|NoModificationAllowed|InvalidState/.test(err.name) ? ' The browser would not store the files: free some disk space, leave private browsing, or close other tabs with this page.' : ''} Reload to continue where it stopped.`);
+        out.info = { name: err.name, chunk: c.name, file, free_mb: Math.round(free), need_mb: needMb, hidden: document.hidden, pct: Math.floor(got / idx.gz * 100) };
         throw out;
       }
     }
@@ -339,6 +365,7 @@ async function importPack(base) {
   await writeText(dir, '.download-complete', 'complete');
   dl.state = 'done'; dl.got = idx.gz;
   $('progress').hidden = true;
+  tabTitle('✓ Ready to start');
   // keep the files: Safari otherwise deletes a site's storage after 7 days without a visit. Not on
   // Firefox, which asks the visitor about it (and keeps them anyway unless the disk runs full).
   if (!/Firefox/.test(navigator.userAgent)) navigator.storage.persist?.().then((p) => log('storage: kept for good:', p)).catch(() => {});
@@ -468,7 +495,8 @@ const SETTINGS_DEFAULT = { fullscreen: false, fps: false, movies: false, pads: f
   touchSteer: 'buttons', touchSize: 'auto', touchSwap: false };
 const settings = { ...SETTINGS_DEFAULT };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('nfs4.settings') || '{}')); } catch {}
-const saveSettings = () => { try { localStorage.setItem('nfs4.settings', JSON.stringify(settings)); } catch {} };
+const saveSettings = () => { try { localStorage.setItem('nfs4.settings', JSON.stringify(settings)); } catch {} settingsChanged(); };
+let settingsChanged = () => {};         // the online room hears of them (setupOnline: the game options it shows)
 function setupSettings() {
   document.body.classList.toggle('touchdev', touchDevice());
   const els = [...document.querySelectorAll('[data-set]')];
@@ -481,6 +509,7 @@ function setupSettings() {
   for (const el of els) el.addEventListener(el.type === 'range' ? 'input' : 'change', () => {
     const k = el.dataset.set;
     settings[k] = el.type === 'checkbox' ? el.checked : el.type === 'range' ? Number(el.value) : el.value;
+    if (k === 'quality') { try { localStorage.removeItem(SCALE_KEY); } catch {} }   // a fresh limit: the page lowers it again if it must
     saveSettings(); draw();
   });
   $('set-reset').addEventListener('click', () => { Object.assign(settings, SETTINGS_DEFAULT); saveSettings(); draw(); });
@@ -549,9 +578,16 @@ async function importFolder(files) {
 // ------------------------------------------------------------------- video
 // The recompiled game renders through Glide -> our GL ES 3 renderer (runtime/gpu.c),
 // which draws into this canvas with WebGL2 when we call _rt_gpu_frame each frame.
+// The canvas is the page's size in device pixels, but never bigger than it takes to show the game's
+// picture pixel for pixel (canvasCap: the picture's size at the render scale limit, from the perf
+// log). The browser scales it the rest of the way, smoothly. On a high-DPI laptop this saves a lot:
+// a 1920x1080 picture on a 2.5x screen filled and composited a 3840x1980 canvas every frame.
+let canvasCap = null;                   // { w, h }: the picture at the render scale limit, once known
 function fitCanvas(canvas) {
   const dpr = devicePixelRatio || 1;
-  const cw = Math.round(canvas.clientWidth * dpr), ch = Math.round(canvas.clientHeight * dpr);
+  let cw = Math.round(canvas.clientWidth * dpr), ch = Math.round(canvas.clientHeight * dpr);
+  const over = canvasCap ? Math.min(cw / canvasCap.w, ch / canvasCap.h) : 1;   // how much bigger the picture would be drawn
+  if (over > 1) { cw = Math.round(cw / over); ch = Math.round(ch / over); }
   if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
 }
 
@@ -603,6 +639,7 @@ function showInApp(app) {
     const to = new URL(location.href), room = roomFromHash();
     to.hash = '';
     if (room) to.searchParams.set('room', room);
+    to.searchParams.set('from', 'app');
     log('in-app browser: opening Chrome');
     location.href = `intent://${to.host}${to.pathname}${to.search}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(to.href)};end`;
   });
@@ -681,6 +718,7 @@ function attachInput(mod, canvas) {
   const onKey = (down) => (ev) => {
     const idx = keyIndex[ev.code];
     if (idx === undefined || idx < 0) return;
+    if (parked) { if (!down && held.delete(ev.code)) push(1, idx, 0); return; }   // the room is in front: its keys aren't the game's
     ev.preventDefault();
     if (down && held.has(ev.code) && !ev.repeat) return;
     if (down) held.add(ev.code); else held.delete(ev.code);
@@ -695,6 +733,7 @@ function attachInput(mod, canvas) {
   window.addEventListener('keydown', onKey(true));
   window.addEventListener('keyup', onKey(false));
   window.addEventListener('blur', () => { for (const c of held) push(1, keyIndex[c], 0); held.clear(); });
+  releaseKeys = () => { for (const c of held) push(1, keyIndex[c], 0); held.clear(); };
 
   // the game's cursor is relative (DirectInput): pointer lock gives clean deltas
   const acc = { x: 0, y: 0 };
@@ -1063,30 +1102,6 @@ function watchPads() {
   show();
 }
 let padsAtStart = 0;
-// Start with Gamepads and wheels on but no controller seen yet: the browser only shows one after a
-// press, and the game only takes the ones there at its start. So Start waits, over the whole page,
-// for a press on one (or "Start without it", Enter or Esc), before anything loads. Gamepads and
-// wheels is off by default (as in NFS2 and NFS3 Web), so only players who turned it on are asked.
-// Not on phones: there the touch controls are the controller, and tilt steering has to be asked
-// for inside the Start tap.
-function waitForPad() {
-  const box = $('padask');
-  return new Promise((done) => {
-    let timer = 0;
-    const end = (why) => {
-      clearInterval(timer); removeEventListener('gamepadconnected', check); removeEventListener('keydown', key, true);
-      box.hidden = true; log(`controller prompt: ${why}`); done();
-    };
-    const check = () => { const p = padList(); if (p.length) end(`${padName(p[0])} pressed`); };
-    const key = (e) => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); end('started without one'); } };
-    $('padask-skip').onclick = () => end('started without one');
-    addEventListener('gamepadconnected', check); addEventListener('keydown', key, true);
-    timer = setInterval(check, 100);                       // some browsers only fill getGamepads() a moment later
-    box.hidden = false; $('padask-skip').focus();
-    check();
-  });
-}
-
 // ------------------------------------------------------------------- audio
 // The AudioContext is made inside the Start click (Safari only lets audio start during the
 // click itself, not after the awaits in start()); startAudio() then plugs the game into it.
@@ -1121,8 +1136,9 @@ async function startAudio(mod) {
   const node = new AudioWorkletNode(ctx, 'ring-player', { outputChannelCount: [2] });
   node.port.postMessage({ buffer: mod.HEAPU8.buffer, ptr: mod._rt_web_audio(), beat: mod._rt_web_heartbeat() });
   node.port.onmessage = (e) => { const { under, secs } = e.data; if (under > 0.05 * 44100 * secs) log(`audio: ${(under / 441 / secs).toFixed(0)}% silence over ${secs.toFixed(0)} s (game mixed too little)`); };
-  const gain = new GainNode(ctx, { gain: Math.max(0, Math.min(100, Number(settings.volume) || 0)) / 100 });
+  const gain = new GainNode(ctx, { gain: parked ? 0 : Math.max(0, Math.min(100, Number(settings.volume) || 0)) / 100 });
   node.connect(gain).connect(ctx.destination);
+  gameGain = gain;
   const lat = () => `${ctx.sampleRate} Hz, latency ${Math.round((ctx.baseLatency || 0) * 1000)}+${Math.round((ctx.outputLatency || 0) * 1000)} ms`;
   log('audio context:', ctx.state, lat(), settings.volume !== 100 ? `(volume ${settings.volume}%)` : '', navigator.audioSession ? `(session ${navigator.audioSession.type})` : '');
   // the sound device changing under the page (headphones, a call taking the device) shows as
@@ -1205,6 +1221,114 @@ function gameStopped(msg) {
 const phase = {};
 const mark = (k) => { if (phase[k] == null) phase[k] = Math.round(performance.now() / 100) / 10; };
 
+// The game looks for controllers once, a moment after Start, and the browser only shows one after
+// a button press. With Gamepads and wheels on and no controller seen yet, Start waits over the
+// whole page for a press on one (or "Start without it", Enter or Esc) before anything loads. Not on
+// phones: there the touch controls are the controller, and tilt steering has to be asked for
+// inside the Start tap.
+function waitForPad() {
+  const box = $('padask'), t0 = performance.now();
+  return new Promise((done) => {
+    let timer = 0;
+    const end = (why) => {
+      clearInterval(timer); removeEventListener('gamepadconnected', check); removeEventListener('keydown', key, true);
+      box.hidden = true; log(`controller prompt: ${why} after ${((performance.now() - t0) / 1000).toFixed(1)} s`); done();
+    };
+    const check = () => { const p = padList(); if (p.length) end(`${padName(p[0])} pressed`); };
+    const key = (e) => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); end('started without one'); } };
+    $('padask-skip').onclick = () => end('started without one');
+    addEventListener('gamepadconnected', check); addEventListener('keydown', key, true);
+    timer = setInterval(check, 100);                       // some browsers only fill getGamepads() a moment later
+    box.hidden = false; $('padask-skip').focus();
+    check();
+  });
+}
+
+// ------------------------------------------------------------- autopilot
+// When the room's countdown ends, the game walks its own menus (runtime/autopilot.c): Connect
+// Players, Network IPX, create or join the host's game, the room's race settings, Ready, Start.
+// The loading cover stays over it, saying what's happening, until the race is on.
+let autoPlan = null, autoHold = false, autoState = 0, autoGoAt = 0, autoGoPlayers = 0, gameMod = null;
+let autoRuns = 0;                           // each start's own number (autoPlan.run): the game's reports carry it
+let parkOnStart = false;                    // the room called the race off while the game was loading
+let chatOverlayOn = () => {};               // the room's chat over the game (room.js), from the start
+const AUTO = { OFF: 0, MENUS: 1, CREATED: 2, JOINED: 3, READY: 4, RACING: 5, LOBBY: 6, RESULTS: 7, FAILED: 9 };
+
+// After an online race the game stays loaded, behind the room (docs/web-lobby-plan.md, section 5):
+// its results screen holds it (the autopilot leaves that for the next race), the room comes back
+// in front with the results, the game gets no keys, controller or sound, and the relay hears that
+// this player is back in the room. The next race starts in the same game, without a reload.
+let parked = false, gameGain = null, releaseKeys = null, parkTimer = 0, onParked = () => {};
+// Out of the room (removed by its owner, or the place in it lost for good) with a game that was
+// starting for it or waiting behind it: that game had the room's network address, so it goes, as
+// on Leave Room, and what happened is said after the reload. One racing goes once its race is over.
+let dropLater = null;
+function dropGame(why, keepHash) {
+  try { sessionStorage.setItem('nfs4.notice', why); } catch {}
+  if (!keepHash) history.replaceState(null, '', location.pathname + location.search + '#online');
+  log('online: out of the room, its game goes too:', why); backToPage();
+}
+function park(on) {
+  clearTimeout(parkTimer); parkTimer = 0;
+  if (on && dropLater && !gameDead) { dropGame(...dropLater); return; }
+  if (parked === on || !gameStarted || gameDead) return;
+  parked = on;
+  log(on ? 'online: the race is over, the game waits behind the room' : 'online: the game is in front again');
+  document.body.classList.toggle('parked', on);
+  if (gameGain) gameGain.gain.value = on ? 0 : Math.max(0, Math.min(100, Number(settings.volume) || 0)) / 100;
+  if (on) { releaseKeys?.(); try { document.exitPointerLock?.(); } catch {} }
+  $('setup-wrap').hidden = !on; $('bg').hidden = !on;            // the page's backdrop again (the game hid it)
+  $('hint').hidden = true; $('netbadge').hidden = on;
+  if (on) { $('loading').hidden = true; showScreen('online'); scrollTo({ top: 0 }); }
+  if (net.id) net.setState(on ? 'lobby' : 'game');
+  if (!on) chatOverlayOn();
+  onParked();
+}
+function autoBegin(mod) {
+  if (!autoPlan || !mod?._rt_auto_start) { if (autoPlan) log('auto: this game build has no autopilot'); autoPlan = null; return; }
+  autoHold = true; autoGoAt = 0; autoGoPlayers = 0; autoState = AUTO.OFF;            // (not the last race's results any more)
+  mod.ccall('rt_auto_start', null, ['number', 'number', 'string', 'number'], [autoPlan.role, autoPlan.seats, autoPlan.race, autoPlan.run]);
+  log(`auto: ${autoPlan.role === 1 ? 'hosting' : 'joining'} the room's race (${autoPlan.seats} players, ${autoPlan.race})`);
+}
+function autoText(s) {
+  const host = autoPlan?.role === 1 ? null : net.peers.get(autoPlan?.host)?.name || 'the host';
+  return s === AUTO.MENUS ? (host ? `Joining ${host}'s race…` : 'Creating the race…')
+    : s === AUTO.CREATED ? 'Waiting for the others to join…'
+    : s === AUTO.JOINED ? `In ${host}'s race, getting ready…`
+    : s === AUTO.READY ? `Ready. Waiting for ${host} to start…` : '';
+}
+function autoChanged(s) {
+  const was = autoState;
+  autoState = s;
+  log('auto: state', s);
+  net.setAuto(s, autoPlan?.launch);
+  // the race is over for this player (its results screen, or the game's menus after it): a
+  // moment to see the finish, then the room
+  if (s === AUTO.RESULTS || (s === AUTO.LOBBY && was === AUTO.RACING)) { clearTimeout(parkTimer); parkTimer = setTimeout(() => { parkTimer = 0; park(true); }, 2500); }
+  const t = autoText(s);
+  if (t) $('loading-text').textContent = t;
+  if (s === AUTO.RACING || s === AUTO.FAILED || s === AUTO.OFF || s === AUTO.LOBBY) autoHold = false;
+  if (s === AUTO.FAILED) { $('hint').textContent = 'The automatic start got stuck: carry on in the game\'s menus (Connect Players › Network IPX).'; $('hint').hidden = false; }
+  if (s === AUTO.CREATED) autoGoAt = performance.now() + 45000;   // without everyone ready in 45 s, start with who is
+  autoCheckGo();
+}
+// The page knows which players are ready. The host's game checks its own slot count
+// and ready flags every lobby tick, including when a guest's IPX packets arrive later.
+function autoCheckGo() {
+  const l = net.lobby;
+  if (autoPlan?.role !== 1 || autoState !== AUTO.CREATED || !gameMod || l?.launch?.id !== autoPlan.launch) return;
+  const others = l.launch.seats.filter((id) => id !== net.id && net.peers.has(id));   // (a player who left: not waited for)
+  const allReady = others.length > 0 && others.every((id) => l.members[id]?.auto === AUTO.READY);
+  const timedOut = autoGoAt && performance.now() >= autoGoAt;
+  const players = timedOut ? 2 : allReady ? others.length + 1 : 0;
+  if (players && players !== autoGoPlayers) {
+    autoGoPlayers = players;
+    gameMod.ccall('rt_auto_go', null, ['number'], [players]);
+    log('auto: go', players);
+  }
+}
+setInterval(autoCheckGo, 2000);
+
 async function start() {
   $('start').disabled = true;
   if (settings.pads && !padList().length && !touchWanted() && !new URLSearchParams(location.search).has('autostart')) await waitForPad();
@@ -1226,13 +1350,26 @@ async function start() {
   log('loading dist/nfs4.js');
   const { default: NFS4 } = await import('./dist/nfs4.js');
   log('instantiating wasm + starting worker pool (cores:', navigator.hardwareConcurrency + ')');
+  gameAids = { instant: false, gears: false, tuning: false };   // this game's, for the room (NFS4 has none of NFS3's)
   const mod = await NFS4({
     setStatus: (t) => t && log('[emscripten]', t),
     monitorRunDependencies: (n) => log('[emscripten] pending dependencies:', n),
     onAbort: (what) => { log('ABORT', what); track('error', { kind: 'abort', msg: String(what) }); gameStopped(abortText(String(what))); },
     onGameMessage: (t) => { log('ERROR game message:', t); track('error', { kind: 'message', msg: t }); noteCrash(t); },
     onLap: reportLap,                                                // each lap the player finishes (game.c)
+    // the autopilot's progress (autopilot.c), with the start it was about: a late one from a
+    // start the room has called off since doesn't count for the next
+    onAuto: (s, run) => { if (run === autoPlan?.run) autoChanged(s); else log(`auto: state ${s} from an earlier start, not this one's`); },
+    onRaceResults: (json, run) => {                                  // the race's results (autopilot.c), for the room
+      if (run !== autoPlan?.run) { log('online: results from an earlier start, not sent'); return; }
+      try {
+        const r = JSON.parse(json);
+        log('online: results', (r.players || []).map((p) => `${p.place}. ${p.name} ${p.done === 1 ? (p.time / 64).toFixed(2) + ' s' : p.done < 0 ? 'out' : `${p.laps} laps`}`).join(' · '));
+        if (autoPlan?.launch) net.sendResults(autoPlan.launch, r.players || []);
+      } catch (e) { log('online: results unreadable', e.message); }
+    },
     onGameExit: (code) => {
+      // (the game has just saved config.dat: keep the controller's setup as it is now)
       if (code === 0) { log('game quit: back to the start page'); backToPage(); return; }
       log('ERROR game exited, code', code); track('error', { kind: 'exit', msg: 'code ' + code }); gameStopped('The game closed itself (see the log). Reload the page to start again.');
     },
@@ -1245,7 +1382,9 @@ async function start() {
   });
   log('runtime ready, game thread running');
   mark('wasm');
-  if (net.id) { mod.ccall('rt_net_set_node', null, ['string'], [net.id]); net.attach(mod); net.setState('game'); showNetBadge(); }
+  if (net.id) { mod.ccall('rt_net_set_node', null, ['string'], [net.id]); net.attach(mod); net.setState('game'); showNetBadge(); chatOverlayOn(); }
+  gameMod = mod;
+  if (autoPlan) autoBegin(mod);
   startPerfLog(mod);
   // replays of races with laps on the lap records go there too (replay-watch.js)
   gameDir().then((dir) => watchReplay({ dir, race: () => races.current, key: () => me.k, log })).catch(() => {});
@@ -1265,7 +1404,7 @@ async function start() {
   cover.hidden = false;
   const canvas = $('canvas');
   const key = attachInput(mod, canvas);
-  setInterval(() => writePads(mod, key), 8);                      // ~120 Hz, also with the tab in the background
+  setInterval(() => { if (!parked) writePads(mod, key); }, 8);    // ~120 Hz, also with the tab in the background; none while parked
   startAudio(mod).catch((e) => log('audio unavailable:', e.message || e));
 
   let fpsN = 0, fpsT = performance.now(), first = true, stalled = false, lastFresh = performance.now();
@@ -1283,7 +1422,7 @@ async function start() {
       fpsN++;
       if (first) { first = false; mark('first'); log('first frame'); track('first_frame', { secs: (performance.now() - startT) / 1000 }); playStats.played = true; }
       playStats.frames++;
-      if (!cover.hidden && playStats.frames >= 8) {
+      if (!cover.hidden && playStats.frames >= 8 && !autoHold) {
         cover.hidden = true; mark('shown');
         track('load', { ...phase, cached: !phase.download });
         log('load phases:', Object.entries(phase).map(([k, v]) => `${k}=${v}s`).join(' '));
@@ -1291,7 +1430,7 @@ async function start() {
       badge.hidden = true;
     }
     if (cover.hidden && document.visibilityState === 'visible' && performance.now() - lastFresh > 1500) badge.hidden = false;
-    if (!cover.hidden && performance.now() - startT > 30000) $('loading-text').textContent = 'Still loading… if this stays black, reload the page.';
+    if (!cover.hidden && !autoHold && performance.now() - startT > 30000) $('loading-text').textContent = 'Still loading… if this stays black, reload the page.';
     const now = performance.now();
     if (first && !stalled && now - lastFresh > 30000) { stalled = true; log('stall: no first frame 30 s after start'); }
     if (!first && !stalled && now - lastFresh > 5000 && document.visibilityState === 'visible') {
@@ -1306,6 +1445,8 @@ async function start() {
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
+  // the room called the race off while the game loaded: it waits behind the room, which is usable
+  if (parkOnStart) { parkOnStart = false; park(true); }
 }
 
 // This browser's graphics and device, logged once at start (and sent with the start event),
@@ -1333,43 +1474,75 @@ async function deviceInfo() {
 }
 
 // Perf log: every 2 s while the game runs, this browser's frame pacing (frames shown, frames
-// the game made, time the game waited for the screen, render scale) and, online, one part per
-// peer (link, round trip, packets, losses, longest gap between packets). It goes to the server
+// the game made, time the game waited for the screen, the time each frame took to draw on the
+// page (main=), the page's long tasks (long=), render scale) and, online, the page's own packet
+// work, then one part per peer (link, round trip, packets, losses, longest gap between packets). It goes to the server
 // with the rest of the log (build/clientlogs/), so lag can be looked at afterwards.
 //
-// It also lowers the render scale when the GPU can't keep up: the game draws 640x480 and we
-// scale that by a whole number to fill the screen, which on a big or high-DPI screen means
-// rendering up to 2560x1920. If frames are ready but the screen doesn't take them in time,
-// the next lower scale is used (and remembered in this browser). ?scale=N forces one.
+// It also lowers the render scale when the GPU can't keep up: the game's picture (its resolution,
+// Options) is drawn a whole number of times over to fill the screen, up to the Sharpness setting
+// (Auto: 3x), and at 1x it can still be drawn smaller (0.75x, 0.5x) and scaled up: a weak GPU on a
+// big screen keeps its frame rate in dust and city streets. If, in a race, the screen shows well
+// under 60 frames a second for 6 s running, with frames ready but not taken in time and no
+// loading stall among them, the next lower step is used and remembered in this browser until a
+// Sharpness is chosen again. Menus (640x480) are never drawn below 1x. ?scale=N forces one.
+// (Until 8 December the test was looser and lowered fast machines in menus and loading screens:
+// what it stored under nfs4.maxScale is dropped.)
 const hitch = { raf: 0, game: 0, frames: 0, lastFresh: 0, mainMs: 0, mainMax: 0, intervals: [] };
-const fixedScale = () => { try { return Number(new URLSearchParams(location.search).get('scale')) || Number(settings.quality) || 0; } catch { return 0; } };
-const savedScale = () => { try { return fixedScale() || Number(localStorage.getItem('nfs4.maxScale')) || 3; } catch { return 3; } };
+const SCALE_STEPS = [4, 3, 2, 1, 0.75];
+const SCALE_KEY = 'nfs4.renderLimit';
+try { localStorage.removeItem('nfs4.maxScale'); } catch {}
+const forcedScale = () => { try { return Number(new URLSearchParams(location.search).get('scale')) || 0; } catch { return 0; } };
+const savedScale = () => {
+  if (forcedScale()) return forcedScale();
+  const top = Number(settings.quality) || 3;
+  let low = 0; try { low = Number(localStorage.getItem(SCALE_KEY)) || 0; } catch {}
+  return low ? Math.min(top, low) : top;
+};
 function startPerfLog(mod) {
   if (net.id) log(`net: room ${net.room} (${net.info?.name || ''}) as "${$('pname')?.value || ''}" id ${net.id}`);
-  const forced = !!fixedScale();
-  let maxScale = savedScale(), slow = 0;
+  const forced = !!forcedScale();
+  let maxScale = savedScale(), slow = 0, applied = maxScale;
   mod._rt_gpu_set_max_scale(maxScale);
-  log(`perf: render scale limit ${maxScale}${forced ? ' (fixed: Sharpness setting or ?scale)' : ''}`);
+  log(`perf: render scale limit ${maxScale}${forced ? ' (fixed: ?scale)' : ` (Sharpness ${settings.quality})`}`);
   const stats = () => { const p = mod._rt_gpu_stats() >> 3; return Array.from(mod.HEAPF64.subarray(p, p + 6)); };
+  // the page's main thread held up for 50 ms or more at a time (Chromium reports these; others: not shown)
+  const busy = { n: 0, ms: 0, max: 0, on: false };
+  try {
+    new PerformanceObserver((l) => { for (const e of l.getEntries()) { busy.n++; busy.ms += e.duration; busy.max = Math.max(busy.max, e.duration); } }).observe({ type: 'longtask', buffered: false });
+    busy.on = true;
+  } catch {}
   let t = performance.now(), prev = stats();
+  // a limit under 1x is for races: the menus' 640x480 picture stays at 1x (looked at 4 times a second)
+  const small = () => { const [, , , sc, , fh] = stats(); return sc > 0 && fh / sc <= 480; };
+  setInterval(() => {
+    const want = maxScale < 1 && small() ? 1 : maxScale;
+    if (want !== applied) { applied = want; mod._rt_gpu_set_max_scale(want); }
+  }, 250);
   setInterval(() => {
     const now = performance.now(), secs = (now - t) / 1000; t = now;
     const cur = stats(), [pub, rep, wait] = cur.map((v, i) => v - prev[i]); prev = cur;
     const [, , , scale, fw, fh] = cur;
+    if (scale > 0 && fw && fh) canvasCap = { w: Math.round(fw / scale * applied), h: Math.round(fh / scale * applied) };
     const shown = hitch.frames / secs, made = pub / secs, waitShare = wait / (secs * 1000);
     const iv = hitch.intervals.sort((a, b) => a - b), hz = iv.length > 10 ? 1000 / iv[Math.floor(iv.length * 0.1)] : 60;
     const visible = document.visibilityState === 'visible';
     if (visible && shown > 5) { net.myFps = Math.round(shown); try { localStorage.setItem('nfs4.lastFps', String(net.myFps)); } catch {} }
     log(`perf ${visible ? '' : '[tab hidden] '}fps=${Math.round(shown)} made=${Math.round(made)} replaced=${rep} wait=${Math.round(waitShare * 100)}% hz=${Math.round(hz)}`
       + ` maxframe=${Math.round(hitch.game)}ms raf=${Math.round(hitch.raf)}ms main=${(hitch.mainMs / Math.max(1, iv.length)).toFixed(1)}/${Math.round(hitch.mainMax)}ms scale=${scale} (${fw}x${fh})`
-      + (net.id ? ' | ' + (net.netStats().join(' | ') || 'no peers') : ''));
+      + (busy.on ? ` long=${busy.n}/${Math.round(busy.ms)}ms/max${Math.round(busy.max)}` : '')
+      + (net.id ? ' | ' + net.pageLoad() + ' | ' + (net.netStats().join(' | ') || 'no peers') : ''));
+    Object.assign(busy, { n: 0, ms: 0, max: 0 });
     // frames are waiting for the screen, but the screen runs well below its refresh rate: GPU-bound
-    const gpuBound = visible && hitch.lastFresh && shown < hz * 0.9 && (waitShare > 0.2 || rep > secs * 3);
+    // (not in menus, not across a loading stall, and well under 60 fps whatever the refresh rate
+    // measures: its estimate jitters, a 60 Hz screen can read 70)
+    const race = scale > 0 && fh / scale > 480, stall = hitch.game > 250;
+    const gpuBound = visible && race && !stall && hitch.lastFresh && shown > 5 && shown < 50 && shown < hz * 0.85 && (waitShare > 0.2 || rep > secs * 3);
     slow = gpuBound ? slow + 1 : 0;
-    if (!forced && slow >= 2 && scale > 1) {
-      maxScale = scale - 1; slow = 0;
-      mod._rt_gpu_set_max_scale(maxScale);
-      try { localStorage.setItem('nfs4.maxScale', String(maxScale)); } catch {}
+    const lower = SCALE_STEPS.find((v) => v < scale);
+    if (!forced && slow >= 3 && lower && lower < maxScale) {          // (an older game build stays at 1x: once)
+      maxScale = lower; slow = 0;
+      try { localStorage.setItem(SCALE_KEY, String(maxScale)); } catch {}
       log(`perf: GPU can't keep up (${Math.round(shown)} fps at ${fw}x${fh}), render scale lowered to ${maxScale}`);
     }
     Object.assign(hitch, { raf: 0, game: 0, frames: 0, mainMs: 0, mainMax: 0, intervals: [] });
@@ -1381,11 +1554,21 @@ function showNetBadge() {
   const b = $('netbadge');
   const draw = () => {
     const s = net.summary();
+    const l = net.lobby?.launch;
+    if (l) {
+      // the room started this race: who creates the game in the game's menus (until the automatic
+      // start, docs/web-lobby-plan.md, does it)
+      const host = l.host === net.id ? null : net.peers.get(l.host)?.name || 'the host';
+      b.textContent = host ? `${host} hosts: in the game, Connect Players › Network IPX, pick ${host}'s game and Join Game`
+        : 'You host: in the game, Connect Players › Network IPX › Create Game, then Start Race when everyone is in';
+      return;
+    }
     b.textContent = `${s.name || 'Room ' + s.room} · ${s.players} player${s.players === 1 ? '' : 's'}` + (s.peers.length ? ' · ' + s.peers.join(' · ') : ' · waiting for friends')
       + (s.best ? ` · best host: ${s.best.name}${s.best.me ? ' (create the game)' : ''}` : '');
   };
   b.hidden = false; draw();
   net.addEventListener('status', draw);
+  net.addEventListener('lobby', draw);
   b.onclick = () => navigator.clipboard?.writeText(roomLink(net.room)).then(() => { b.textContent = 'Room link copied'; setTimeout(draw, 1200); });
 }
 
@@ -1408,6 +1591,7 @@ const savedPass = (code) => { try { return sessionStorage.getItem('nfs4.pass.' +
 const savePass = (code, pw) => { try { pw ? sessionStorage.setItem('nfs4.pass.' + code, pw) : sessionStorage.removeItem('nfs4.pass.' + code); } catch {} };
 let gameStarted = false;
 let fixName = async () => false;     // setupOnline
+let gameAids = null;                   // the game options the running game started with (the room shows them)
 
 // ------------------------------------------------------------------ the player's name
 // "Your name" is the name of this browser's player (players.mjs). While it is typed the server
@@ -1428,8 +1612,24 @@ function nameHint(state, pre = '') {
   const h = $('name-hint'); if (!h) return;
   if (!playersOn || !NAME_HINTS[state]) { h.hidden = true; return; }
   const [cls, text] = NAME_HINTS[state];
+  showNameHint(cls, `${pre ? pre + ' ' : ''}${text}`, 'Use on another device');
+}
+function showNameHint(cls, text, link) {
+  const h = $('name-hint'); if (!h) return;
   h.className = 'namehint ' + cls; h.hidden = false;
-  h.replaceChildren(document.createTextNode(`${pre ? pre + ' ' : ''}${text} `), Object.assign(document.createElement('a'), { href: '#player', textContent: 'Use on another device' }));
+  h.replaceChildren(document.createTextNode(text + ' '), Object.assign(document.createElement('a'), { href: '#player', textContent: link }));
+}
+// The name field never keeps another player's name: the game would show it and the lap records
+// wouldn't (laps.mjs counts the laps under the player's own name). A player with a name goes back
+// to it; one without gets a new PlayerNNNN (or the one the server gave it). The hint says so,
+// until the name changes again.
+let stand_in = '';                // the PlayerNNNN a browser without a player was given (kept)
+function nameTaken(asked, own = '') {
+  const f = $('pname');
+  const n = own || me.n || (stand_in ||= randomName());
+  if (f && f.value.trim() !== n) { f.value = n; try { localStorage.setItem('nfs4.name', n); } catch {} }
+  log(`name: ${asked} is another player's name, racing as ${n}`);
+  showNameHint('bad', `${asked} is already taken by another player, so your laps count as ${n}. Pick another name, or if ${asked} is yours, enter its passphrase:`, 'Use on another device');
 }
 // the server's word on our player ({p, n}): the name field follows it
 function playerIs(r, why = '') {
@@ -1439,7 +1639,21 @@ function playerIs(r, why = '') {
   const f = $('pname');
   if (r.n && f && f.value.trim() !== r.n) { f.value = r.n; try { localStorage.setItem('nfs4.name', r.n); } catch {} }
   if (changed) { log(`player ${r.p} ${r.n}${why ? ` (${why})` : ''}`); document.dispatchEvent(new Event('nfs4-player')); }
-  nameHint('yours');
+  if (r.n) nameHint('yours');
+  keepHint();
+}
+// Keep the passphrase: a browser that loses its site data (cleared, or a browser that doesn't keep
+// it for good) loses its player, and only the 8 words bring it back. Shown under the name until
+// the words were copied, downloaded or saved once (setupPlayer).
+const PP_KEPT = 'nfs4.ppKept';
+async function keepHint() {
+  const h = $('pp-hint'); if (!h) return;
+  let kept = false; try { kept = !!localStorage.getItem(PP_KEPT); } catch {}
+  if (kept || !me.p || !me.n || !me.words) { h.hidden = true; return; }
+  const lasting = await navigator.storage?.persisted?.().catch(() => true) ?? true;
+  h.className = 'namehint' + (lasting ? '' : ' bad'); h.hidden = false;
+  h.replaceChildren(document.createTextNode(`Keep your passphrase somewhere safe: it's the only way back to ${me.n} and its lap records if this browser loses its data${lasting ? '' : " (this browser hasn't promised to keep this site's data)"}. `),
+    Object.assign(document.createElement('a'), { href: '#player', textContent: 'Show my passphrase' }));
 }
 
 function setupOnline() {
@@ -1476,7 +1690,9 @@ function setupOnline() {
     const r = await playerApi('__me', { k: me.k, n: myName(), s: logSession });
     if (!r) return;
     playersOn = true;
-    if (r.p) playerIs(r);
+    if (r.p && r.n) { playerIs(r, r.claimed ? 'took the lap records from before under this name' : ''); return; }
+    if (r.p) playerIs(r);              // a player without a name yet: r.state is about the field's name
+    if (r.state === 'taken') nameTaken(myName());
     else nameHint(r.state);
     // a player with no name yet, or none: is the page's name free?
     if (r.p && !r.n) {
@@ -1497,32 +1713,50 @@ function setupOnline() {
   });
   name.addEventListener('change', async () => {
     const n = myName();
-    if (!playersOn || !me.k || !n || n === me.n) return;
+    // in a room, the others see the new name (the relay takes a key's name from the key's player)
+    if (!playersOn || !me.k || !n || n === me.n) { if (n) net.rename(n); return; }
     clearTimeout(checkTimer);
     const r = await playerApi('__name', { k: me.k, n, s: logSession });
     if (!r) return;
     if (r.error) {
       log(`name: ${n} not taken (${r.error})`);
-      if (r.p) playerIs(r);          // back to the name the player has (no player yet: the field keeps what was typed)
-      nameHint(r.error, `${n}:`); return;
+      if (r.p) playerIs(r);          // back to the name the player has
+      if (r.error === 'taken') nameTaken(n, r.n);
+      else nameHint(r.error, `${n}:`);
+      return;
     }
-    playerIs(r, 'new name');
+    playerIs(r, r.claimed ? 'took the lap records from before under this name' : 'new name');
+    net.rename(r.n);
   });
   // rooms: the relay gets the key too, and plays us under our player's name
   net.player = () => me.ready.then(() => (me.k ? { k: me.k, s: logSession } : null));
+  // the name lives in its dialog, opened from the chip in the header
+  const nameDlg = $('name-dlg');
+  const openName = () => { if (!nameDlg.open) nameDlg.showModal(); name.focus(); name.select(); };
+  $('me-chip').onclick = openName;
+  $('name-dlg-close').onclick = () => { name.dispatchEvent(new Event('change')); nameDlg.close(); };
+  name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('name-dlg-close').click(); } });
+  const drawChip = () => {
+    $('me-name').textContent = myName() || 'Player';
+    $('me-flag').replaceChildren(...[flag(net.cc)].filter(Boolean));
+  };
+  name.addEventListener('input', drawChip);
+  document.addEventListener('nfs4-player', drawChip);
+  net.addEventListener('status', drawChip); net.addEventListener('rooms', drawChip);
+  drawChip();
   const needName = () => {
     if (myName()) return false;
-    message('Enter your name first.'); name.focus(); return true;
+    message('Enter your name first.'); openName(); return true;
   };
   const message = (t) => { $('lobby-msg').textContent = t || ''; $('lobby-msg').hidden = !t; };
-  const server = (t, cls = '') => { $('server-state').textContent = t; $('server-state').className = 'pill ' + cls; };
+  const server = (t, cls = '') => { $('server-state').textContent = t; $('server-state').className = 'pill ' + cls; $('quick-go').disabled = cls !== 'ok'; $('quick-go').title = cls === 'ok' ? '' : 'Connecting to the online server…'; };
   let joining = null;          // room code waiting for a password
 
   // ---- room list
   function drawRooms() {
     const tb = $('rooms').tBodies[0]; tb.textContent = '';
-    const racers = String(Math.min(999, net.rooms.reduce((n, r) => n + r.players.length, 0))).padStart(3, '0');
-    $('online-count').replaceChildren(...[...racers].map((d) => el('i', { textContent: d })));
+    const online = String(Math.min(999, net.rooms.reduce((n, r) => n + r.players.length, 0))).padStart(3, '0');
+    $('online-count').replaceChildren(...[...online].map((d) => el('i', { textContent: d })));
     const rooms = [...net.rooms].sort((a, b) => (a.racing - b.racing) || (b.players.length - a.players.length) || (b.created - a.created));
     $('rooms-empty').hidden = rooms.length > 0; $('rooms').hidden = !rooms.length;
     for (const r of rooms) {
@@ -1530,13 +1764,22 @@ function setupOnline() {
       const rtts = r.players.map((p) => p.rtt).filter((x) => x != null);
       const ping = net.relayRtt != null && rtts.length ? Math.round(net.relayRtt + rtts.reduce((a, b) => a + b, 0) / rtts.length) : null;
       const title = el('div', { className: 'rname', textContent: r.name });
+      title.append(el('span', { className: 'tag cnt', textContent: `${r.players.length}/${r.max}` }));
       if (r.locked) title.append(el('span', { className: 'tag', textContent: 'password', title: 'Needs a password' }));
       if (r.racing) title.append(el('span', { className: 'tag race', textContent: 'racing', title: 'Someone in this room is in the game' }));
       const who = el('div', { className: 'sub' }, ...r.players.flatMap((p, i) => [...(i ? [', '] : []), flagged(p.name, p.cc)]));
       const join = el('button', { className: 'small', textContent: full ? 'Full' : 'Join', disabled: full || !!net.id });
       join.onclick = () => joinRoom(r.code, r.locked ? null : '', r.name);
+      // the race the room is set up for, and what it's doing (lobby.mjs roomRace)
+      const g = r.race, race = el('td', { className: 'race' });
+      if (g) {
+        race.append(...(g.type === 'pursuit' ? [el('span', { className: 'tag race', textContent: 'Hot Pursuit' }), ' '] : []),
+          el('b', { textContent: trackName(g.track) }), ` · ${g.laps} laps`,
+          el('br'), [g.dir === 'back' && 'Backward', g.mirror && 'Mirrored', g.night && 'Night', g.weather && 'Weather', g.cls && g.cls !== 'any' && `Class ${g.cls}`].filter(Boolean).join(' · '));
+        if (!r.racing && g.ready) race.append(el('div', { className: 'ready', textContent: `■ ${g.ready} ready${g.phase === 'countdown' ? ', starting soon' : ''}` }));
+      }
       tb.append(el('tr', {},
-        el('td', {}, title, who),
+        el('td', {}, title, who), race,
         el('td', { textContent: `${r.players.length}/${r.max}` }),
         el('td', { className: ping != null ? pingClass(ping) : '', textContent: ping != null ? `${ping} ms` : '–' }),
         el('td', {}, join)));
@@ -1546,32 +1789,98 @@ function setupOnline() {
   // ---- in a room
   function drawRoom() {
     const inRoom = !!net.id;
-    $('lobby').hidden = inRoom || gameStarted; $('inroom').hidden = !inRoom || gameStarted;
+    const playing = gameStarted && !parked;
+    $('lobby').hidden = inRoom || playing; $('inroom').hidden = !inRoom || playing;
     if (!inRoom) return;
     $('room-title').textContent = net.info?.name || net.room;
     if (net.info?.locked) $('room-title').append(el('span', { className: 'tag', textContent: 'password' }));
-    const ul = $('members'); ul.textContent = '';
-    ul.append(el('li', {}, flagged(`${myName() || 'Player'} (you)`, net.cc), el('span', { className: 'muted', textContent: net.relayRtt != null ? `server ${Math.round(net.relayRtt)} ms` : '' })));
-    for (const p of net.peers.values()) {
-      const r = net.rttTo(p);
-      const right = el('span', {},
-        el('span', { className: r != null ? pingClass(r) : 'muted', textContent: r != null ? `${Math.round(r)} ms` : '…' }),
-        el('span', { className: 'muted', textContent: ` · ${p.direct ? (p.turn ? 'via TURN' : 'direct') : 'via server'}${p.state === 'game' ? ' · in game' : ''}` }));
-      ul.append(el('li', {}, flagged(p.name, p.cc), right));
-    }
-    if (!net.peers.size) ul.append(el('li', {}, el('span', { className: 'muted', textContent: 'Waiting for friends… send them the invite link.' })));
-    const best = net.bestHost();
-    $('best-host').textContent = best ? `Best host: ${best.me ? 'you' : best.name} (slowest link ${best.worst} ms, counting ping and frame rate). The host has no input lag; everyone else has one round trip to the host.` : '';
     $('share-link').textContent = roomLink(net.room);
+    room.draw();
   }
   const redraw = () => { drawRooms(); drawRoom(); };
+  onParked = redraw;
+  // the room as the race's lobby: race settings, cars, Ready, countdown, chat (room.js)
+  const room = setupRoom({
+    net, $, el, flagged, pingClass, myName, gameDir, message, log,
+    gameReady: () => gameHere, optionTags,
+    modsOn: async () => false,                                     // (NFS4 Web has no Mods option)
+    // the game options a game takes when it starts: the running game's, else the page's
+    aids: () => gameAids || { instant: !!settings.instant, gears: !!settings.gears, tuning: !!settings.tuning },
+    gameRunning: () => gameStarted && !parked,
+  });
+  settingsChanged = () => { if (!gameStarted) room.aidsChanged(); };   // a game has the options it started with
+  // the countdown ran out and this player is in the race: start the game (the game's own menus
+  // still connect it, with the badge saying who hosts, until the automatic start is in)
+  net.addEventListener('launch', async (e) => {
+    const l = e.detail, r = l.race || {};
+    log(`online: the room starts the race, host ${l.host === net.id ? 'me' : net.peers.get(l.host)?.name}`);
+    // the game's autopilot walks its menus with this (runtime/autopilot.c), in the game's list
+    // positions: race type Single Race 0, Hot Pursuit 1; laps as a count (2, 4, 8); class limit
+    // AAA, AA, A, B, unlimited; opponents 0..7 (7 a full grid); skill Amateur, Pro, Champion;
+    // on/off lists Off 0, On 1; damage On, Visual Only, Physics Only, Off; gearbox Manual 0, Automatic 1
+    const pos = (v, list) => Math.max(0, list.indexOf(v));
+    const my = net.lobby?.members?.[net.id] || {};
+    const race = [`type=${r.type === 'pursuit' ? 1 : 0}`, `track=${r.track | 0}`, `laps=${r.laps | 0}`, `back=${r.dir === 'back' ? 1 : 0}`, `mirror=${r.mirror ? 1 : 0}`, `night=${r.night ? 1 : 0}`, `weather=${r.weather ? 1 : 0}`,
+      `cls=${pos(r.cls, ['AAA', 'AA', 'A', 'B', 'any'])}`, `opp=${r.type === 'pursuit' ? 0 : r.opp | 0}`, `skill=${pos(r.oppSkill, ['amateur', 'pro', 'champion'])}`, `traffic=${r.traffic === 'on' ? 1 : 0}`,
+      `abrake=${r.aBrake ? 1 : 0}`, `acoll=${r.aCollision ? 1 : 0}`, `atrac=${r.aTraction ? 1 : 0}`, `acop=${r.aPursuit ? 1 : 0}`, `damage=${pos(r.damage, ['on', 'visual', 'physics', 'off'])}`];
+    const me = [...(my.car ? [`car=${my.car}`] : []), `trans=${my.trans === 'manual' ? 0 : 1}`, `color=${my.color | 0}`, `name=${(myName() || '').replace(/[^A-Za-z0-9 _.-]/g, '').slice(0, 10)}`];
+    parkOnStart = false;                                            // a new race while the game loads: it's for this one
+    autoPlan = {
+      role: l.host === net.id ? 1 : 2, seats: l.seats.length, host: l.host, launch: l.id, run: ++autoRuns,
+      // game=: the host's game is named after this race, and the others join only that one
+      race: [`game=${String(l.id).replace(/[^a-z0-9]/gi, '')}`, ...(l.host === net.id ? [...race, ...me] : me)].join(','),
+    };
+    // (the Ready click earlier counts for the sound; fullscreen needs a click of its own: Alt+Enter)
+    if (!gameStarted && gameHere && !$('start').disabled && !$('start').hidden) $('start').click();
+    else if (gameStarted && gameMod) {
+      // the game from the race before, waiting behind the room: in front again, and the autopilot
+      // takes it out of its results screen into the new race
+      park(false);
+      $('loading-text').textContent = autoText(AUTO.MENUS); $('loading').hidden = false;
+      autoBegin(gameMod);
+    }
+  });
+  // a race this player isn't in, while its game waits from the race before: out of that race's
+  // game, so it isn't in the list the others join from
+  net.addEventListener('launch-other', () => { if (parked && gameMod?._rt_auto_leave) { gameMod.ccall('rt_auto_leave', null, [], []); log('auto: not in this race, leaving the last one\'s game'); } });
+  net.addEventListener('lobby', autoCheckGo);
+  chatOverlayOn = room.overlayOn;
+  // The room called this player's race off before it got going (lobby.mjs gameState: its host
+  // left, too few players, or no race in 2 minutes): the game goes back behind the room (still
+  // loading: once it has loaded). A guest whose game is in the race already, in a race the host's
+  // game never got to, can't be taken out of it: that game goes, and the page comes back to the
+  // room. A player whose automatic start got stuck, carrying on in the game's own menus, is left
+  // alone.
+  const preRace = () => autoState !== AUTO.RACING && autoState !== AUTO.RESULTS && autoState !== AUTO.LOBBY && autoState !== AUTO.FAILED;
+  net.addEventListener('lobby', () => {
+    if (!autoPlan || net.lobby?.launch?.id === autoPlan.launch) return;
+    if (autoState === AUTO.RACING && net.id) { dropGame('The race was called off: back in the room.', true); return; }
+    if (!preRace()) return;
+    log('online: the race is off, back to the room');
+    autoPlan = null; autoHold = false; autoState = AUTO.OFF; autoGoAt = 0;
+    if (gameMod?._rt_auto_stop) gameMod.ccall('rt_auto_stop', null, [], []);
+    if (gameStarted) park(true); else parkOnStart = true;
+  });
+  // Out of the room (removed by the owner, or the place in it gone for good: a short drop resumes)
+  // while the game loads for the room's race, starts it, or waits behind the room: the game goes
+  // (dropGame). One in the race goes once it's over, as does one just over (its results, before it
+  // goes behind the room: park drops it then); one the player started from the game's own menus stays.
+  const outOfRoom = (why, keepHash) => {
+    if (gameDead) return;
+    if (parked || (autoPlan && preRace())) dropGame(why, keepHash);
+    else if (parkTimer || (autoPlan && autoState === AUTO.RACING)) { dropLater = [why, keepHash]; log('online: out of the room; the game goes after this race'); }
+  };
+  net.addEventListener('kicked', () => outOfRoom('The room\'s owner removed you from the room.'));
+  net.addEventListener('disconnected', () => outOfRoom('The connection to the room was lost.', true));
+  try { const n = sessionStorage.getItem('nfs4.notice'); if (n) { sessionStorage.removeItem('nfs4.notice'); message(n); } } catch {}
 
+  const modsHere = async () => false;                              // (NFS4 Web has no Mods option)
   async function joinRoom(code, password, label) {
     if (needName()) return;
     if (password == null) { askPassword(code, label); return; }
     message('');
     try {
-      await net.join(code, myName(), password);
+      await net.join(code, myName(), password, await modsHere());
       savePass(code, password);
       track('room_join', { locked: !!password });
       history.replaceState(null, '', '#room=' + code);
@@ -1593,6 +1902,22 @@ function setupOnline() {
   $('pass-form').addEventListener('submit', (e) => { e.preventDefault(); if (joining) joinRoom(joining, $('j-pass').value); });
   $('j-cancel').onclick = () => { $('pass-form').hidden = true; joining = null; message(''); };
 
+  // Quick Race (relay.mjs 'quick'): the server picks the fullest room that's waiting for players,
+  // or makes one with this player's last race settings
+  $('quick-go').onclick = async () => {
+    if (needName()) return;
+    message('');
+    $('quick-go').disabled = true;
+    try {
+      let race = null; try { race = JSON.parse(localStorage.getItem('nfs4.race') || 'null'); } catch {}
+      const w = await net.quick(myName(), race, await modsHere());
+      track('room_join', { quick: true });
+      history.replaceState(null, '', '#room=' + w.room);
+      log(`online: Quick Race put us in ${w.room} "${w.info?.name}" (${w.peers.length} other player${w.peers.length === 1 ? '' : 's'})`);
+    } catch (e) { message(e.message); }
+    $('quick-go').disabled = false;
+    redraw();
+  };
   $('show-create').onclick = () => {
     if (needName()) return;
     $('create-form').hidden = false; $('pass-form').hidden = true;
@@ -1606,7 +1931,7 @@ function setupOnline() {
     message('');
     const pw = $('c-pass').value;
     try {
-      const w = await net.create({ name: $('c-name').value.trim(), password: pw, max: Number($('c-max').value), listed: $('c-listed').checked }, myName());
+      const w = await net.create({ name: $('c-name').value.trim(), password: pw, max: Number($('c-max').value), listed: $('c-listed').checked }, myName(), await modsHere());
       savePass(w.room, pw);
       track('room_create', { max: Number($('c-max').value), locked: !!pw, listed: $('c-listed').checked });
       history.replaceState(null, '', '#room=' + w.room);
@@ -1614,7 +1939,11 @@ function setupOnline() {
     } catch (err) { message(err.message); }
     redraw();
   });
-  $('leave-room').onclick = () => { net.leave(); history.replaceState(null, '', location.pathname + location.search); redraw(); };
+  $('leave-room').onclick = () => {
+    net.leave(); history.replaceState(null, '', location.pathname + location.search + '#online');
+    if (parked) { log('online: left the room, the waiting game goes too'); backToPage(); return; }   // it's an online race's game: no use alone
+    redraw();
+  };
   $('copy-link').onclick = () => navigator.clipboard?.writeText(roomLink(net.room)).then(() => {
     $('copy-link').textContent = 'Copied'; setTimeout(() => { $('copy-link').textContent = 'Copy invite link'; }, 1200);
   });
@@ -1647,9 +1976,10 @@ function setupOnline() {
 
 // ---------------------------------------------------------------- lap records
 // The runtime reports each lap the player finishes (Module.onLap, runtime/game.c): the track
-// number, flags (FLAG in laps.mjs: backward, mirrored, night, weather), the car's code, the lap,
-// the race's laps and the time in the game's 1/64 s ticks. They go to /__lap (laps.mjs); the
-// start page shows the boards from /__laps.
+// number, flags (FLAG in laps.mjs: backward, mirrored, night, weather, the car's gearbox: manual
+// or automatic), the car's code, the lap, the race's laps and the time in the game's 1/64 s
+// ticks; the driving assists on add 2048 and their bits (as). They go to /__lap (laps.mjs); the start page shows the boards
+// from /__laps: Stock, Open (/__laps?hide=bits without some kinds of laps) and, apart, cheats.
 // the game's track numbers: its track folders in the order of its table at 0x5ba21c, named as
 // in data/text/text.eng
 const TRACKS = ['Celtic Ruins', 'Landstrasse', 'Dolphin Cove', 'Kindiak Park', 'Route Adonf', 'Durham Road', 'Snowy Ridge', 'Raceway', 'Raceway 2', 'Raceway 3',
@@ -1661,22 +1991,36 @@ const CARS = {
   mcf1: 'McLaren F1 GTR', mclk: 'Mercedes CLK-GTR', mslk: 'Mercedes SLK 230', p911: 'Porsche 911 Turbo', pbmw: 'Pursuit BMW M5', pcam: 'Pursuit Camaro',
   pcor: 'Pursuit Corvette', pdia: 'Pursuit Diablo SV', peln: 'Pursuit La Niña', pfir: 'Pontiac Firebird', pp91: 'Pursuit Porsche 911 Turbo',
 };
-const LAP_TAGS = [[2, 'MIR', 'mirrored'], [4, 'NGT', 'night'], [8, 'WTH', 'weather']];
+// (NFS4 Web's laps carry the gearbox, assists, mirrored, night and weather; the others are NFS3
+// Web's, kept so the boards read the same)
+const LAP_TAGS = [[128, 'CHT', 'driven with a cheat code on', 'cht'], [64, 'MOD', 'driven with mods on'], [512, 'MT', 'manual gearbox'], [1024, 'AT', 'automatic gearbox'], [32, 'AT+', 'smarter automatic gearbox'], [16, 'IS', 'instant steering'], [256, 'TUN', "tuned car (the game's Car Tuning)"], [2048, 'AID', 'driving assists on'], [2, 'MIR', 'mirrored'], [4, 'NGT', 'night'], [8, 'WTH', 'weather']];
+const lapTag = ([, t, title, c]) => el('span', { className: c ? 'ltag ' + c : 'ltag', textContent: t, title });
+// a tuned lap's sliders (laps.mjs tu: -100..100 %), for its tag's tooltip
+const TUNE_NAMES = ['Engine', 'Brake balance', 'Steering speed', 'Gear ratios', 'Suspension', 'Aerodynamics', 'Tyres'];
+const tuningText = (tu) => 'Car Tuning:\n' + TUNE_NAMES.map((n, i) => `${n} ${tu[i] > 0 ? '+' : ''}${tu[i]}%${i === 1 && tu[i] ? (tu[i] < 0 ? ' (front)' : ' (rear)') : ''}`).join('\n');
+// a lap's driving assists (laps.mjs as: a bit each), for its tag's tooltip
+const ASSIST_NAMES = ['Braking assist', 'Collision recovery', 'Traction assist'];   // the game's Driving Assists (runtime/game.c)
+const assistsText = (as) => 'Driving assists:\n' + ASSIST_NAMES.filter((_, i) => as & (1 << i)).join('\n');
+const tagTitle = (b, title, tu, as) => b === 256 && Array.isArray(tu) ? tuningText(tu) : b === 2048 && as > 0 ? assistsText(as) : title;
+const lapTags = (f, tu, as) => LAP_TAGS.filter(([b]) => f & b).map(([b, t, title, c]) => lapTag([b, t, tagTitle(b, title, tu, as), c]));
+// a room member's game options as the boards tag them
+const optionTags = (a, manual) => lapTags((manual ? 512 : a.gears ? 32 : 1024) | (a.instant ? 16 : 0) | (a.tuning ? 256 : 0));
 const DEFAULT_TRACK = '0';
 const trackName = (t) => TRACKS[t] || `Track ${t + 1}`;
 const carName = (c) => CARS[c] || String(c).toUpperCase();
 const lapTime = (t) => `${Math.floor(t / 3840)}:${String(Math.floor(t / 64) % 60).padStart(2, '0')}.${String(Math.floor((t % 64) * 100 / 64)).padStart(2, '0')}`;
 let gameHere = false;          // the game files are in this browser (refresh() in init)
 const races = raceTracker();      // each lap's race, for its replay (replay-watch.js)
-function reportLap(track, flags, code, lap, laps, ticks) {
+function reportLap(track, flags, code, lap, laps, ticks, tu, as) {
   const car = String.fromCharCode(code & 255, (code >>> 8) & 255, (code >>> 16) & 255, code >>> 24).replace(/\0[^]*$/, '').toLowerCase();
-  log(`lap ${lap}/${laps}: ${lapTime(ticks)} on ${trackName(track)}${flags & 1 ? ' backward' : ''} in the ${carName(car)}`);
+  const f = flags;
+  log(`lap ${lap}/${laps}: ${lapTime(ticks)} on ${trackName(track)}${flags & 1 ? ' backward' : ''} in the ${carName(car)}${f & 128 ? ' (cheat code on: for the cheats & mods boards)' : ''}`);
   const n = cleanName($('pname')?.value).trim();
   if (!n) return;
   const race = races.forLap(track, flags, lap, laps);
   // with the player key: the lap is the player's, under its name on the server (players.mjs)
   fetch('__lap', { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
-    body: JSON.stringify({ n, k: me.k || undefined, s: logSession, race: race.id, track, f: flags & 15, car, lap, laps, ticks, b: buildInfo?.built || '' }) })
+    body: JSON.stringify({ n, k: me.k || undefined, s: logSession, race: race.id, track, f, car, lap, laps, ticks, ...(f & 256 && Array.isArray(tu) ? { tu } : {}), ...(f & 2048 && as > 0 ? { as } : {}), b: buildInfo?.built || '' }) })
     .then(async (r) => {
       const d = await r.json().catch(() => null);
       if (!r.ok) {
@@ -1685,15 +2029,59 @@ function reportLap(track, flags, code, lap, laps, ticks) {
         return;
       }
       if (d?.p) { playerIs(d); race.sent++; try { localStorage.setItem('nfs4.lapAt', String(Date.now())); } catch {} }
-      if (d?.best) log('lap records: a new best lap for', d?.n || n);
+      // the name was another player's: the lap counts under this player's own name (laps.mjs)
+      if (d?.taken && d?.n) { log(`lap records: sent as ${d.n} (${d.taken} is another player's name)`); nameTaken(d.taken, d.n); }
+      if (d?.best || d?.stock) log(`lap records: a new best lap for ${d?.n || n}${d.apart ? ' on the cheats & mods boards' : d.best && d.stock ? ' (Open and Stock)' : d.stock ? ' on the Stock board' : ''}`);
     }).catch(() => {});
 }
+// Lap Records' two tabs: the boards and the most active players
+function setupRecordTabs() {
+  const tabs = $('rec-tabs'); if (!tabs) return;
+  const pick = (t) => {
+    for (const b of tabs.children) { const on = b.dataset.t === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); }
+    $('rec-laps').hidden = t !== 'laps'; $('rec-active').hidden = t !== 'active';
+  };
+  tabs.onclick = (e) => { const t = e.target.closest('button')?.dataset.t; if (t) pick(t); };
+  pick('laps');
+}
 function setupLaps() {
+  setupRecordTabs();
   const sel = $('laps-track');
-  let data = null, dir = 'f', want = DEFAULT_TRACK;
-  try { want = localStorage.getItem('nfs4.lapsTrack') || want; dir = localStorage.getItem('nfs4.lapsDir') === 'b' ? 'b' : 'f'; } catch {}
+  // kind: '' Open, ':s' Stock, ':x' cheats & mods (laps.mjs); hides: what Open and Stock leave out
+  // (laps.mjs HIDE bits: 1 assists, 2 tuning, 4 the smarter automatic, 8 instant steering,
+  // 16 weather, 32 mirrored; Stock is Open without the first three, and can hide the others);
+  // onlys: weather and mirrored can be the only laps shown instead (a click: hidden, a second:
+  // only those, a third: all). The board then from /__laps?hide=&only= (open)
+  const STOCK = 1 | 2 | 4, STOCK_CAN = 8 | 16 | 32, ONLY_CAN = 16 | 32;
+  let data = null, open = null, dir = 'f', want = DEFAULT_TRACK, kind = '';
+  const hides = { '': 0, ':s': 0 }, onlys = { '': 0, ':s': 0 };
+  try {
+    want = localStorage.getItem('nfs4.lapsTrack') || want; dir = localStorage.getItem('nfs4.lapsDir') === 'b' ? 'b' : 'f';
+    kind = [':s', ':x'].find((k) => k === localStorage.getItem('nfs4.lapsKind')) || '';
+    hides[''] = (Number(localStorage.getItem('nfs4.lapsHide')) | 0) & 63;
+    hides[':s'] = (Number(localStorage.getItem('nfs4.lapsHideStock')) | 0) & STOCK_CAN;
+    onlys[''] = (Number(localStorage.getItem('nfs4.lapsOnly')) | 0) & ONLY_CAN & ~hides[''];
+    onlys[':s'] = (Number(localStorage.getItem('nfs4.lapsOnlyStock')) | 0) & ONLY_CAN & ~hides[':s'];
+  } catch {}
   for (const b of $('laps-dir').children) b.classList.toggle('on', b.dataset.d === dir);
-  const board = (t, d) => data?.boards?.[`${t}:${d}`] || [];
+  const showKind = () => {
+    for (const b of $('laps-kind').children) b.classList.toggle('on', b.dataset.k === kind);
+    $('laps-hide').hidden = kind === ':x';
+    for (const b of $('laps-hide').querySelectorAll('button')) {
+      const h = Number(b.dataset.h), off = !!(hides[kind] & h), only = !!(onlys[kind] & h);
+      b.dataset.t ||= b.textContent; b.dataset.title ||= b.title;
+      b.hidden = kind === ':s' && !(STOCK_CAN & h);
+      b.textContent = (only ? 'only ' : '') + b.dataset.t;
+      b.title = `${b.dataset.title}: ${off ? 'hidden' : only ? 'only these laps' : 'shown'}. Click to ${off && ONLY_CAN & h ? 'show only these laps' : off || only ? 'show all' : 'hide them'}.`;
+      b.classList.toggle('on', off); b.classList.toggle('only', only); b.setAttribute('aria-pressed', String(off || only));
+    }
+  };
+  showKind();
+  // the query for the board on show ('': the board as /__laps has it)
+  const query = () => !(kind in hides) || !(hides[kind] || onlys[kind]) ? '' : `hide=${(kind === ':s' ? STOCK : 0) | hides[kind]}&only=${onlys[kind]}`;
+  const board = (t, d) => (query() ? open?.q === query() && open.boards[`${t}:${d}`] : data?.boards?.[`${t}:${d}${kind}`]) || [];
+  const named = (bits, and) => ['assists', 'tuning', 'the smarter automatic', 'instant steering', 'weather', 'a mirrored track'].filter((_, i) => bits & (1 << i)).join(and ? ' and ' : ', ');
+  const filterText = () => `${hides[kind] ? ` without ${named(hides[kind])}` : ''}${onlys[kind] ? ` with ${named(onlys[kind], true)}` : ''}`;
   function options() {
     const ids = new Set(TRACKS.map((_, i) => i));
     for (const k of Object.keys(data?.boards || {})) ids.add(Number(k.split(':')[0]));
@@ -1711,11 +2099,41 @@ function setupLaps() {
     $('laps-list').replaceChildren(...(rows.length ? rows.map((r, i) => el('li', { className: mine(r) ? 'me' : '' },
       el('span', { className: 'r', textContent: i + 1 }), el('span', { className: 'n', textContent: r.n }),
       el('span', { className: 'tm', textContent: lapTime(r.ticks) }),
-      el('span', { className: 'c', textContent: carName(r.car), title: age(r.t) }, ...LAP_TAGS.filter(([b]) => r.f & b).map(([, t, title]) => el('span', { className: 'ltag', textContent: t, title })),
+      el('span', { className: 'c', textContent: carName(r.car), title: age(r.t) }, ...lapTags(r.f, r.tu, r.as),
         ...(r.rp ? [el('a', { className: 'rpl', href: `__replay/${r.rp}.rp4`, textContent: '▶ replay', title: `The game's replay of ${r.n}'s race: this was lap ${r.lap}${r.laps ? ` of ${r.laps}` : ''}`, onclick: (e) => takeReplay(e, r) })] : []))))
-      : [el('li', { className: 'muted', textContent: `No laps on ${trackName(Number(sel.value))} ${dir === 'b' ? 'backward' : 'forward'} yet. Finish one and it shows here.` })]));
+      : [el('li', { className: 'muted', textContent: query() && open?.q !== query() ? 'Loading…'
+        : `No${kind === ':x' ? ' cheat code or mods' : kind === ':s' ? ' stock' : ''} laps on ${trackName(Number(sel.value))} ${dir === 'b' ? 'backward' : 'forward'}${kind in hides ? filterText() : ''} yet.${kind === ':x' ? '' : ' Finish one and it shows here.'}` })]));
     const names = new Set(); for (const b of Object.values(data?.boards || {})) for (const r of b) names.add(r.p || 'n:' + r.n.toLowerCase());
-    $('laps-count').textContent = names.size ? `${names.size} racer${names.size === 1 ? '' : 's'}` : 'no laps yet';
+    $('laps-count').textContent = names.size ? `${names.size} player${names.size === 1 ? '' : 's'}` : 'no laps yet';
+    teaser(mine);
+  }
+  // the Play screen's few records: the player's own best laps once they have some, else the
+  // records set this week (else the latest ones); a click opens that board
+  function teaser(mine) {
+    const all = Object.entries(data?.boards || {}).filter(([k]) => !k.endsWith(':s')), own = [];
+    for (const [k, rows] of all) rows.forEach((r, i) => { if (mine(r)) own.push({ k, r, rank: i + 1 }); });
+    const firsts = all.filter(([, rows]) => rows[0]).map(([k, rows]) => ({ k, r: rows[0], rank: 1 })).sort((a, b) => b.r.t - a.r.t);
+    const week = firsts.filter((x) => Date.now() - x.r.t < 7 * 864e5);
+    const [items, title] = own.length ? [own.sort((a, b) => a.rank - b.rank || b.r.t - a.r.t), 'Your best laps']
+      : week.length ? [week, 'Lap records this week'] : [firsts, 'Latest lap records'];
+    $('home-laps-none').hidden = items.length > 0;
+    $('home-laps-title').textContent = items.length ? title : 'Lap Records';
+    $('home-laps-list').replaceChildren(...items.slice(0, 5).map(({ k, r, rank }) => {
+      const [t, d] = k.split(':');
+      const li = el('li', { title: 'Open this board' },
+        el('span', { className: 't', textContent: `${trackName(Number(t))}${d === 'b' ? ' backward' : ''}` }),
+        el('span', { className: 'tm', textContent: lapTime(r.ticks) }),
+        el('span', { className: 'w', textContent: own.length ? `#${rank} · ${carName(r.car)}` : `${r.n} · ${carName(r.car)}` }));
+      li.onclick = () => {                         // the board key: track:direction, ':x' cheats & mods
+        want = t; dir = d === 'b' ? 'b' : 'f'; kind = k.endsWith(':x') ? ':x' : ''; hides[''] = onlys[''] = 0;
+        try { localStorage.setItem('nfs4.lapsTrack', want); localStorage.setItem('nfs4.lapsDir', dir); localStorage.setItem('nfs4.lapsKind', kind); localStorage.setItem('nfs4.lapsHide', '0'); localStorage.setItem('nfs4.lapsOnly', '0'); } catch {}
+        sel.value = want; for (const b of $('laps-dir').children) b.classList.toggle('on', b.dataset.d === dir);
+        showKind();
+        $('rec-tabs')?.querySelector('[data-t="laps"]')?.click();
+        draw(); location.hash = 'records';
+      };
+      return li;
+    }));
   }
   // a replay into the game (savedata/Saves, where its Load > Replays list looks), or a download
   // when the game isn't in this browser yet
@@ -1743,15 +2161,37 @@ function setupLaps() {
     for (const b of $('laps-dir').children) b.classList.toggle('on', b === e.target);
     draw();
   };
+  $('laps-kind').onclick = (e) => {
+    const k = e.target.dataset?.k; if (k == null) return;
+    kind = k; try { localStorage.setItem('nfs4.lapsKind', kind); } catch {}
+    showKind(); options(); draw(); pollOpen();
+  };
+  $('laps-hide').onclick = (e) => {
+    const h = Number(e.target.dataset?.h); if (!h || !(kind in hides)) return;
+    if (!(ONLY_CAN & h)) hides[kind] ^= h;
+    else if (onlys[kind] & h) onlys[kind] &= ~h;                     // only these -> all
+    else if (hides[kind] & h) { hides[kind] &= ~h; onlys[kind] |= h; }   // hidden -> only these
+    else hides[kind] |= h;                                            // all -> hidden
+    try {
+      localStorage.setItem(kind ? 'nfs4.lapsHideStock' : 'nfs4.lapsHide', String(hides[kind]));
+      localStorage.setItem(kind ? 'nfs4.lapsOnlyStock' : 'nfs4.lapsOnly', String(onlys[kind]));
+    } catch {}
+    showKind(); options(); draw(); pollOpen();
+  };
   $('pname')?.addEventListener('input', () => data && draw());
   document.addEventListener('nfs4-player', () => poll());       // a new name or another player: fresh boards
-  const poll = () => fetch('__laps', { cache: 'no-store' }).then((r) => r.ok && r.json()).then((d) => { if (d) { data = d; options(); draw(); } }).catch(() => {});
+  // the Open boards without what's hidden, when that's the board on show
+  const pollOpen = () => {
+    const q = query(); if (!q) return;
+    fetch(`__laps?${q}`, { cache: 'no-store' }).then((r) => r.ok && r.json()).then((d) => { if (d && query() === q) { open = { q, boards: d.boards || {} }; options(); draw(); } }).catch(() => {});
+  };
+  const poll = () => { pollOpen(); return fetch('__laps', { cache: 'no-store' }).then((r) => r.ok && r.json()).then((d) => { if (d) { data = d; options(); draw(); } }).catch(() => {}); };
   options(); draw(); poll();
   setInterval(() => { if (!gameStarted) poll(); }, 60000);
 }
 
 // ---------------------------------------------------------------- activity
-// Start page: who is around (/__live on serve.mjs), the most active racers, the daily race,
+// Start page: who is around (/__live on serve.mjs), the most active players, the daily race,
 // push notifications, and a note when the server has a newer build than this page.
 // A newer build: a page left open on the start page reloads by itself the next time it's out of
 // sight (or at once if it is), so old pages don't keep old behaviour around. Never in a game, in
@@ -1779,18 +2219,26 @@ function setupActivity() {
   const fmtIn = (ms) => { const m = Math.round(ms / 60e3); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
   function draw(d) {
     last = d;
-    $('live-line').textContent = d.racing + d.lobby === 0 ? 'Nobody online right now. Open a room and share the link!'
+    $('live-line').textContent = d.racing + d.lobby === 0 ? 'Nobody online right now: Quick Race opens a room and waits for others.'
       : `${d.racing} racing · ${d.lobby} in the lobby · ${d.rooms} open room${d.rooms === 1 ? '' : 's'}`;
     $('live-line').classList.toggle('on', d.racing + d.lobby > 0);
     $('live-names').replaceChildren(...d.names.map((p) => el('span', { className: 'ntag' + (p.racing ? ' racing' : ''), textContent: p.n, title: p.racing ? 'racing' : 'in the lobby' })));
+    // the Play screen: the counters and this week's most active players
+    const led = (id, n) => $(id)?.replaceChildren(...String(Math.min(999, n || 0)).padStart(3, '0').split('').map((c) => el('i', { textContent: c })));
+    led('now-site', Math.max(d.site || 0, d.racing + d.lobby, 1));            // at least this page
+    led('now-online', d.racing + d.lobby); led('now-rooms', d.rooms);
+    const week = (d.top?.['7d'] || []).slice(0, 5);
+    $('home-top-list')?.replaceChildren(...(week.length ? week.map((r, i) => el('li', {}, el('span', { className: 'r', textContent: i + 1 }), el('span', { className: 'n', textContent: r.n }),
+      el('span', { className: 'f', textContent: r.min >= 60 ? `${Math.floor(r.min / 60)} h ${r.min % 60} min` : `${r.min} min` })))
+      : [el('li', { className: 'muted', textContent: 'Nobody has raced this week yet.' })]));
     const rows = d.top?.[topWin] || [];
-    $('top').hidden = !['24h', '7d', 'all'].some((k) => d.top?.[k]?.length);
+    $('top').hidden = false;                      // its own tab on Lap Records: an empty list says so
     $('top-list').replaceChildren(...(rows.length ? rows.map((r, i) => el('li', {}, el('span', { className: 'r', textContent: i + 1 }), el('span', { className: 'n', textContent: r.n }), el('span', { className: 'f', textContent: r.min >= 60 ? `${Math.floor(r.min / 60)} h ${r.min % 60} min` : `${r.min} min` })))
       : [el('li', { className: 'muted', textContent: 'No races in this time yet.' })]));
     if (d.daily) {
       const until = d.daily.next - Date.now();
       $('daily').hidden = false;
-      $('daily').replaceChildren(el('b', { textContent: 'Daily race' }), ` every day at ${new Date(d.daily.next).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · `,
+      $('daily').replaceChildren(el('b', { textContent: 'Daily race' }), ` every day at ${new Date(d.daily.next).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} your time · `,
         el('span', { className: until <= 0 ? 'live' : '', textContent: until <= 0 ? 'on now, join a room!' : `starts in ${fmtIn(until)}` }));
     } else $('daily').hidden = true;
     if (d.build && buildInfo?.built && d.build !== buildInfo.built) {
@@ -1846,8 +2294,8 @@ const TIPS = [
   'In Hot Pursuit you can drive the police car. Call in roadblocks and spike strips.',
   'High Stakes race: the loser hands over the pink slip. Online, too.',
   'Manual transmission is faster once you get the hang of it.',
-  'Online: whoever has the lowest ping should create the game. The host never lags.',
-  'Two racers? Pick Peer-to-Peer in the host dialog so both get the same responsiveness.',
+  'Online: Quick Race puts you in the fullest room that is waiting for players.',
+  'Two players? Pick Peer-to-Peer in the host dialog so both get the same responsiveness.',
   'Click the picture to capture the mouse. Esc gives it back.',
   'Career mode: win tournaments for cash, then buy upgrades in the garage.',
 ];
@@ -1900,7 +2348,9 @@ function setupChangelog(prefix) {
   const fromHash = () => { if (location.hash === '#changelog') open(); };
   window.addEventListener('hashchange', fromHash);
   fromHash();
-  load().then((d) => { if ((d.days[0]?.date || '') > seen) btn.classList.add('fresh'); }).catch(() => {});
+  load().then((d) => {
+    if ((d.days[0]?.date || '') > seen) btn.classList.add('fresh');
+  }).catch(() => {});
 }
 
 // One tab at a time: a second tab can't write game files the first one has open (its download
@@ -1969,15 +2419,19 @@ function setupPlayer() {
       else if (r?.error === 'taken') msg(`${cleanName($('pname')?.value).trim()} is another player's name: pick your own under Your name first, or enter the passphrase of the player it is.`);
     }
   }
-  const text = () => `nfs4.xyz passphrase of ${name()}\n\n${me.words}\n\nOn another phone or computer: nfs4.xyz > Online Play > Your name > Use on another device, then enter these words to race there as ${name()}, with your lap records.\nKeep them to yourself: anyone who has them can race as you.\n`;
-  $('pl-copy').onclick = () => navigator.clipboard?.writeText(me.words).then(() => note('Copied.'), () => note('Copying didn\'t work here: select the words and copy them.'));
+  const text = () => `nfs4.xyz passphrase of ${name()}\n\n${me.words}\n\nOn another phone or computer: nfs4.xyz > Your name > Use on another device, then enter these words to race there as ${name()}, with your lap records.\nKeep them to yourself: anyone who has them can race as you.\n`;
+  // the words were kept somewhere: the reminder under the name goes (keepHint)
+  const kept = () => { try { localStorage.setItem(PP_KEPT, '1'); } catch {} keepHint(); };
+  $('pl-copy').onclick = () => navigator.clipboard?.writeText(me.words).then(() => { note('Copied.'); kept(); }, () => note('Copying didn\'t work here: select the words and copy them.'));
+  $('pl-words').addEventListener('copy', kept);
   $('pl-download').onclick = () => {
+    kept();
     const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([text()], { type: 'text/plain' })), download: 'nfs4-passphrase.txt' });
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   };
   // Chrome, Edge: into the browser's own passwords, which sync to the player's other devices
   $('pl-save').onclick = async () => {
-    try { await navigator.credentials.store(new window.PasswordCredential({ id: name(), name: name(), password: me.words })); note('Saved in the browser\'s passwords (if it asked, and you said yes).'); }
+    try { await navigator.credentials.store(new window.PasswordCredential({ id: name(), name: name(), password: me.words })); note('Saved in the browser\'s passwords (if it asked, and you said yes).'); kept(); }
     catch (e) { note(`The browser didn't save it (${e.name}). Copy the words instead.`); }
   };
   $('pl-in').addEventListener('input', () => {
@@ -1995,15 +2449,18 @@ function setupPlayer() {
     const who = await playerApi('__me', { k, s: logSession });
     if (!who) { msg('The server didn\'t answer. Try again in a moment.'); return; }
     if (!who.p) { msg('No player has this passphrase. Check the words.'); return; }
-    const bring = me.p && me.p !== who.p && $('pl-bring').checked, was = name();
+    // (was: the player's own name; the field may hold a name it never had)
+    const bring = me.p && me.p !== who.p && $('pl-bring').checked, was = me.n || 'this browser';
     if (bring) {
       const m = await playerApi('__merge', { k, from: me.k, s: logSession });
       if (!m?.p) { msg('Bringing the lap records along didn\'t work. Try again in a moment.'); return; }
     }
     await setKey(words);
+    try { localStorage.setItem(PP_KEPT, '1'); } catch {}      // typed in from somewhere: it is kept
     playerIs(who, `passphrase from another device${bring ? `, with the lap records of ${was}` : ''}`);
     draw(); $('pl-in').value = ''; $('pl-read').textContent = '';
-    msg(`This browser now races as ${who.n}${bring ? `, with ${was}'s lap records` : ''}.`, true);
+    const as = who.n || 'that player';
+    msg(`This browser now races as ${as}${bring ? `, with ${was === 'this browser' ? "this browser's" : `${was}'s`} lap records` : ''}.${who.n ? '' : ' It has no name yet: pick one under Your name.'}`, true);
   });
   $('pl-forget').addEventListener('click', async (e) => {
     e.preventDefault();
@@ -2024,7 +2481,36 @@ function setupPlayer() {
   fromHash();
 }
 
+// The page's screens (index.html, .screen): one at a time, picked by the address (#play,
+// #online, #records, #options, #about; #room=code is the online screen), like the game's menus.
+const SCREENS = ['play', 'online', 'records', 'options', 'about'];
+let screenNow = '';
+function showScreen(name, user = false) {
+  if (!SCREENS.includes(name)) name = 'play';
+  for (const s of document.querySelectorAll('.screen')) s.hidden = s.dataset.screen !== name;
+  for (const a of document.querySelectorAll('[data-go]')) {
+    const on = a.dataset.go === name;
+    a.classList.toggle('on', on);
+    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  }
+  if (name !== screenNow) {
+    screenNow = name;
+    if (user) { scrollTo({ top: 0 }); document.querySelector(`.screen[data-screen="${name}"] h2`)?.setAttribute('tabindex', '-1'); document.querySelector(`.screen[data-screen="${name}"] h2`)?.focus({ preventScroll: true }); }
+  }
+}
+function setupScreens() {
+  const fromHash = (user) => {
+    const h = location.hash.slice(1);
+    if (/^room=/.test(h)) showScreen('online');
+    else if (SCREENS.includes(h)) showScreen(h, user);
+    else if (!h) showScreen('play', user);                     // #changelog, #player: dialogs over the screen
+  };
+  window.addEventListener('hashchange', () => fromHash(true));
+  fromHash(false);
+}
+
 async function init() {
+  setupScreens();
   setupLogToggle();
   $('tip').textContent = TIPS[Math.floor(Math.random() * TIPS.length)];
   setupOnline();
@@ -2047,7 +2533,9 @@ async function init() {
     }
     // the server sends COOP/COEP (serve.mjs); a browser that still isn't isolated is too old or locked down
     status('This browser can\'t run the game: it is too old or a setting or extension blocks what the game needs (SharedArrayBuffer). Try an up-to-date Chrome, Edge, Firefox or Safari.', true);
-    dl.notice = 'not_isolated'; track('error', { kind: 'browser', msg: 'not cross-origin isolated' });
+    // (framed and host: in another site's frame, or through a translating proxy, the headers don't hold)
+    let framed = true; try { framed = window.top !== window; } catch {}
+    dl.notice = 'not_isolated'; track('error', { kind: 'browser', msg: 'not cross-origin isolated', framed, host: location.hostname });
     return;
   }
   // no WebGL2 (hardware acceleration off, GPU blocklisted): the game would run behind a black screen
@@ -2059,13 +2547,17 @@ async function init() {
     return;
   }
   if (!navigator.storage?.getDirectory) { status('This browser has no Origin Private File System support.', true); return; }
-  // Firefox private windows (and some privacy settings) refuse the storage the game files go in
-  try { await navigator.storage.getDirectory(); } catch (e) {
-    status(/Firefox/.test(navigator.userAgent)
-      ? 'Firefox private windows can\'t keep the game files (about 500 MB). Open this page in a normal Firefox window.'
-      : 'This browser won\'t let the page keep the game files (about 500 MB): a private window or a privacy setting blocks it. Open this page in a normal window.', true);
-    dl.notice = 'nostorage'; log('storage: not available:', e.name, e.message); track('error', { kind: 'nostorage', msg: `${e.name}: ${e.message}` });
-    return;
+  // Firefox private windows (and some privacy settings) refuse the storage the game files go in.
+  // Safari's refusal is an UnknownError it calls transient: asked again, it often gives it.
+  for (let tries = 1; ; tries++) {
+    try { await navigator.storage.getDirectory(); if (tries > 1) log(`storage: available at try ${tries}`); break; } catch (e) {
+      if (e.name === 'UnknownError' && tries < 4) { log(`storage: not available (${e.message}), asking again`); await new Promise((ok) => setTimeout(ok, 1000 * tries)); continue; }
+      status(/Firefox/.test(navigator.userAgent)
+        ? 'Firefox won\'t let this page keep the game files (about 500 MB). That happens in a private window, with History set to "Never remember history", or with cookies blocked for this site (Settings › Privacy & Security). Open the page in a normal window, or change that setting, then reload.'
+        : 'This browser won\'t let the page keep the game files (about 500 MB): a private window or a privacy setting blocks it. Open this page in a normal window.', true);
+      dl.notice = 'nostorage'; log('storage: not available:', e.name, e.message); track('error', { kind: 'nostorage', msg: `${e.name}: ${e.message}`, tries });
+      return;
+    }
   }
   if (!(await oneTab())) {
     status(`NFS4 is already open in another tab or window. Close that one${tabs ? ', or play here instead' : ''}: this page carries on by itself then.`, true);
@@ -2074,24 +2566,21 @@ async function init() {
     status('');
   }
   holdTab();
-  try { buildInfo = await (await fetch('dist/build-info.json', { cache: 'no-cache' })).json(); } catch {
+  try { buildInfo = await (await fetch('dist/build-info.json', { cache: 'no-cache' })).json(); } catch {}
+  if (!buildInfo?.built || !buildInfo?.exe_sha256) {
+    net.noBuild(new Error('This page has no game build to play online with: reload the page.'));
     status('No recompiled build found in web/dist. Run ./build-web.sh first.', true); return;
   }
-  // rooms only take players of the same build (different builds desync in a race)
-  net.build = `${buildInfo.built || ''}:${(buildInfo.exe_sha256 || '').slice(0, 8)}`;
-  // network worker (net-worker.js): relayed packets bypass the main thread. Off by default until
-  // it has been tried in real races: ?networker=1 turns it on (remembered), ?networker=0 off.
-  try {
-    const q = new URLSearchParams(location.search).get('networker');
-    if (q != null) localStorage.setItem('nfs4.networker', q === '1' ? '1' : '0');
-    net.useWorker = localStorage.getItem('nfs4.networker') === '1';
-  } catch {}
+  // rooms only take players of the same build (different builds desync in a race); room requests
+  // made before this wait for it (net.js request)
+  net.setBuild(`${buildInfo.built}:${buildInfo.exe_sha256.slice(0, 8)}`);
   log('build', buildInfo.built || '?');
   const refresh = async () => {
     const ok = await hasGame();
     gameHere = ok;
     $('pick-label').hidden = ok; $('start').hidden = !ok; $('forget').hidden = !ok;
-    status(ok ? 'Game files are stored in this browser. Ready.' : 'Choose your NFS4 folder: NFS: High Stakes with the Modern Patch (beta) installed, the one with nfs4.exe, data and savedata.');
+    status(ok ? '' : 'Choose your NFS4 folder: NFS: High Stakes with the Modern Patch (beta) installed, the one with nfs4.exe, data and savedata.');   // ready: the Play button says it
+    $('files-line').textContent = ok ? 'The game files are stored in this browser.' : '';
   };
   $('pick').addEventListener('change', async (e) => {
     try { await importFolder(e.target.files); } catch (err) { status(err.message, true); $('progress').hidden = true; return; }

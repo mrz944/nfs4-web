@@ -49,7 +49,9 @@ export function playerReport(ctx, pl, events = []) {
   const d = playerData(ctx, events).get(pl.p) || { sessions: [], play: 0, playN: 0, net: [], events: [], last: pl.t };
   const own = ctx.laps.lapsOf(pl.p);
   const best = new Map();
-  for (const r of own) { const k = `${r.track}:${r.f & 1 ? 'b' : 'f'}`; if (!best.has(k) || r.ticks < best.get(k).ticks) best.set(k, r); }
+  for (const r of own) {
+    if (r.f & 192 || (r.race && ctx.laps.cheatOf(r.race))) continue;        // mods or a cheat code (laps.mjs)
+    const k = `${r.track}:${r.f & 1 ? 'b' : 'f'}`; if (!best.has(k) || r.ticks < best.get(k).ticks) best.set(k, r); }
   const sessions = [...new Map(d.sessions.map((s) => [s.sid, s])).values()].sort((a, b) => b.t - a.t);
   return {
     pl, last: d.last, play: d.play, playN: d.playN, laps: own.length,
