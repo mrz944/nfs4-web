@@ -2641,4 +2641,23 @@ async function init() {
   const lapAt = () => { try { return Number(localStorage.getItem('nfs4.lapAt')) || 0; } catch { return 0; } };
   if (gameHere) me.ready.then(async () => sendLateReplay({ dir: await gameDir(), key: () => me.k, lapAt, log })).catch(() => {});
 }
-init();
+
+// A browser can show a page it kept weeks ago without asking the server (Chrome's tab restore
+// does). That page asks for main.js?v=<its build> and gets today's main.js, which looks for
+// elements the old page hasn't got. The server stamps the current build into SERVED (serve.mjs
+// versioned()), so our own ?v= being another build means the page is older than this script:
+// load it again instead of starting on it, once per build (sessionStorage), so it can't loop.
+const SERVED = 'main.js';
+function stalePage() {
+  const page = new URL(import.meta.url).searchParams.get('v'), built = new URL(SERVED, location.href).searchParams.get('v');
+  if (!page || !built || page === built) return false;
+  let tried = ''; try { tried = sessionStorage.getItem('nfs4.stale') || ''; } catch {}
+  const again = tried !== built;
+  logQueue.push(`${((performance.now() - t0) / 1000).toFixed(1).padStart(6)}  page from build ${page}, script from ${built}: ${again ? 'loading the page again' : 'loaded again already, going on'}\n`);
+  if (!again) return false;
+  try { sessionStorage.setItem('nfs4.stale', built); } catch {}
+  flushLog(true);
+  location.reload();
+  return true;
+}
+if (!stalePage()) init();
