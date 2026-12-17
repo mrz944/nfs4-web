@@ -606,7 +606,7 @@ void autopilot_frame(void) {
         else if (strncmp(m, "ps", 2) && state == AUTO_RACING) { rt_log("auto: out of the race, on %s", m); report(AUTO_LOBBY); }
         return;
     }
-    if (role == 1 && go_after > 0 && !go_players && (!strcmp(m, "mainmult") || !strcmp(m, "postgame")) && now_ms() - menu_since > go_after) { go_players = 2; rt_log("auto: go (RT_AUTO_GO)"); }
+    if (role == 1 && go_after > 0 && !go_players && (!strcmp(m, "mainmult") || !strcmp(m, "postgame")) && now_ms() - menu_since > go_after) { go_players = seats; rt_log("auto: go (RT_AUTO_GO), %d players", seats); }
     hook_menu(cur);
 }
 

@@ -11,6 +11,14 @@
  *   u16 dst socket (BE) | u16 src socket (BE) | data
  *
  * TCP/IP (AF_INET) sockets are refused, so the game's TCP mode reports no network.
+ *
+ * NFS3 Web's smoother play, steady beat and own controls at once (its net.c) are not here, on
+ * purpose: they mend NFS3's host-relayed lockstep, where a late packet freezes the game. The online
+ * room hosts NFS4 with Positional Updates (autopilot.c): every game drives its own car and sends
+ * where it is (netrate.c), the others extrapolate from the packet's step, and nothing waits for the
+ * network. Measured natively (2026-12-17, RT_NET_GAPS, two players): the longest wait for a race
+ * step stayed at one frame (16-20 ms) with 80 ms of jitter and with 3% loss, and after a 6 s pause
+ * both games went on at once (NFS3's two-player freeze after a pause doesn't happen here).
  */
 #define _GNU_SOURCE
 #include "rt.h"
@@ -68,8 +76,8 @@ static double tnow(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t)
 static void trace_pkt(const char *dir, const uint8_t node[6], uint16_t dport, uint16_t sport, const uint8_t *d, int n) {
     if (net_trace < 0) net_trace = getenv("RT_NET_TRACE") != NULL;
     if (!net_trace) return;
-    char h[100]; int k = 0;
-    for (int i = 0; i < n && i < 24; i++) k += snprintf(h + k, sizeof h - k, "%02x", d[i]);
+    char h[600]; int k = 0;
+    for (int i = 0; i < n && i < 256; i++) k += snprintf(h + k, sizeof h - k, "%02x", d[i]);
     rt_log("pkt %.3f %s %02x%02x %04x->%04x %4d %s", fmod(tnow(), 1000.0), dir, node[4], node[5], sport, dport, n, h);
 }
 
@@ -127,6 +135,20 @@ void net_test_stall(void) {
     double now = tnow();
     if (now - last >= every) { if (last > 0) { rt_log("net: test stall %.0f ms", len * 1000); usleep((useconds_t)(len * 1e6)); now = tnow(); } last = now; }
 }
+/* RT_NET_GAPS=1 (testing): every 2 s while the race runs, the longest wait for its next 64 Hz step
+ * (0x853b34, netrate.c) and the steps taken. A race that waits for the network shows here as a gap
+ * far above a frame. Called once a frame. */
+void net_test_gaps(void) {
+    static int on = -1; static uint32_t step; static double changed, win_t, worst; static unsigned steps;
+    if (on < 0) on = getenv("RT_NET_GAPS") != NULL;
+    if (!on) return;
+    double now = tnow(); uint32_t s = RD32(0x853b34u);
+    if (s != step) { if (changed > 0 && now - changed > worst) worst = now - changed; steps += s - step; step = s; changed = now; }
+    if (now - win_t >= 2.0) {
+        if (steps && steps < 1000) rt_log("net: gaps: longest %.0f ms, %u steps in %.1f s", worst * 1000, steps, now - win_t);
+        win_t = now; worst = 0; steps = 0;
+    }
+}
 static void deliver_now(const uint8_t src[6], const uint8_t *p, int len) {
     uint16_t dport = (uint16_t)(p[0] << 8 | p[1]), sport = (uint16_t)(p[2] << 8 | p[3]);
     trace_pkt("in ", src, dport, sport, p + 4, len - 4);
@@ -153,8 +175,11 @@ static void deliver_now(const uint8_t src[6], const uint8_t *p, int len) {
  * direct WebRTC link go through two rings in this memory to a Web Worker that owns its own
  * relay socket, so they never wait for the busy main thread. Each record: u32 len, then
  * [node 6][packet]. Out: game threads -> worker (the worker sleeps on `head`). In: worker ->
- * net_in_main() below (sleeps on `head`). Packets still go to the main thread as well; it sends
- * only to peers with an open direct link, the worker only to the others. */
+ * net_in_main() below (sleeps on `head`). The worker also owns the direct links where the
+ * browser lets the page hand it the data channels. The page names the peers it still sends to
+ * itself (rt_net_page_peers: a direct link it kept, or the relay while the worker's socket is
+ * down), and only packets for those go to the main thread as well, so a race whose links all
+ * sit in the worker never wakes the page for a packet (NFS3 Web, 2026-12-03). */
 #define NRING (256u << 10)
 typedef struct { volatile uint32_t head, tail; uint32_t cap, dropped; uint8_t data[NRING]; } NetRing;
 static NetRing ring_out = { 0, 0, NRING, 0 }, ring_in = { 0, 0, NRING, 0 };
@@ -194,8 +219,36 @@ EMSCRIPTEN_KEEPALIVE uint32_t *rt_net_worker(int on) {
     rt_log("net: network worker %s", on ? "on" : "off");
     return addr;
 }
+/* the peers the page sends to itself while the worker is on (page_n < 0: all of them) */
+static uint8_t page_nodes[16][6]; static int page_n = -1;
+static uint32_t page_skipped;               /* packets the main thread no longer saw */
+EMSCRIPTEN_KEEPALIVE void rt_net_page_peers(const char *hexlist) {   /* 12 hex digits each, or NULL: all */
+    pthread_mutex_lock(&out_mu);
+    if (!hexlist) page_n = -1;
+    else {
+        int n = 0;
+        for (const char *s = hexlist; n < 16 && strlen(s) >= 12; s += 12, n++)
+            for (int i = 0; i < 6; i++) { unsigned v = 0; sscanf(s + 2 * i, "%2x", &v); page_nodes[n][i] = (uint8_t)v; }
+        page_n = n;
+    }
+    pthread_mutex_unlock(&out_mu);
+}
+EMSCRIPTEN_KEEPALIVE uint32_t rt_net_page_skipped(void) { return page_skipped; }
+static int page_wants(const uint8_t dst[6]) {          /* under out_mu */
+    if (page_n < 0) return 1;
+    if (!memcmp(dst, BCAST, 6)) return page_n > 0;
+    for (int i = 0; i < page_n; i++) if (!memcmp(page_nodes[i], dst, 6)) return 1;
+    return 0;
+}
 static void transport_send(const uint8_t dst[6], const uint8_t *pkt, int len) {
-    if (use_worker) { pthread_mutex_lock(&out_mu); ring_put(&ring_out, dst, pkt, len); pthread_mutex_unlock(&out_mu); }
+    if (use_worker) {
+        pthread_mutex_lock(&out_mu);
+        ring_put(&ring_out, dst, pkt, len);
+        int page = page_wants(dst);
+        if (!page) page_skipped++;
+        pthread_mutex_unlock(&out_mu);
+        if (!page) return;
+    }
     uint8_t *b = malloc((size_t)len + 6);
     memcpy(b, dst, 6); memcpy(b + 6, pkt, (size_t)len);
     MAIN_THREAD_ASYNC_EM_ASM({ if (Module.netSend) Module.netSend($0, $1); else _free($0); }, b, len + 6);
