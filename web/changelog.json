@@ -2,6 +2,9 @@
   "game": "NFS4 High Stakes",
   "about": "What changed on nfs4.xyz, day by day. Kinds: new, improved, fixed. Days run 05:00 to 05:00 Polish time. nfs3-webgl's tools/discord/changelog.mjs posts them to Discord.",
   "days": [
+    { "date": "2026-12-19", "items": [
+      ["new", "Phones: a police-light button in the top row (next to camera and look back) shows the cop's buttons for Hot Pursuit: Siren, Spikes, Roadblock, Wingman, Next Cop and Cop Car. Tap it again to hide them; the page remembers. On a keyboard they're H, S, K, W, N and J."]
+    ] },
     { "date": "2026-12-12", "items": [
       ["new", "Online rooms are the race's lobby now: the owner sets the race (Single Race or Hot Pursuit, track, laps, direction, night, weather, class, AI, traffic, damage, assists), each player picks a car, gearbox and colour and presses Ready, and every game starts the race by itself, without the game's network menus."],
       ["new", "After a race you're back in the room with the results, and the next race starts in the same game, without a reload."],
