@@ -493,7 +493,7 @@ const patchIni = (t, movies = false) => iniSet(iniSet(iniSet(t, 'ThrashDriver', 
 // volume, the touch controls (setupTouch: steering, size, side; on phones and tablets only), and
 // everything unlocked (game.c; RT_LOCKED=1 when off).
 const SETTINGS_DEFAULT = { fullscreen: false, fps: false, movies: false, unlock: true, pads: false, screen: 'auto', quality: 'auto', volume: 100,
-  touchSteer: 'buttons', touchSize: 'auto', touchSwap: false };
+  touchSteer: 'buttons', touchSize: 'auto', touchSwap: false, touchCop: false };
 const settings = { ...SETTINGS_DEFAULT };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('nfs4.settings') || '{}')); } catch {}
 const saveSettings = () => { try { localStorage.setItem('nfs4.settings', JSON.stringify(settings)); } catch {} settingsChanged(); };
@@ -768,7 +768,9 @@ function attachInput(mod, canvas) {
 // Phones and tablets: controls over the game, held down like keys. NFS4 drives from the keyboard
 // unless a controller is chosen in Options › Controllers (it doesn't switch by itself), so every
 // control is a key: the arrows steer, gas and brake (and move through the menus), Space is the
-// handbrake, OK = Enter, ESC = Esc, C changes the camera and B (held) looks behind. Steering by
+// handbrake, OK = Enter, ESC = Esc, C changes the camera and B (held) looks behind. The police
+// light shows a row of the cop's calls in Hot Pursuit (players asked, 2026-12-19): H siren (the
+// horn), S spike strip, K roadblock, W wingman, N next cop, J change cop car. Steering by
 // thumb stick or by tilting the phone presses the arrow keys once they're past a third of the way.
 // A finger on the picture itself is the mouse: the cursor jumps to it, follows it, and lifting it
 // clicks. ?touch=1 shows the controls anywhere, ?touch=0 hides them.
@@ -785,7 +787,10 @@ const CTL = {
   left: { keys: ['ArrowLeft'], group: 'steer' }, right: { keys: ['ArrowRight'], group: 'steer' },
   gas: { keys: ['ArrowUp'], group: 'pedal' }, brake: { keys: ['ArrowDown'], group: 'pedal' }, hb: { keys: ['Space'], group: 'pedal' },
   ok: { keys: ['Enter'] }, esc: { keys: ['Escape'] }, cam: { keys: ['KeyC'] }, look: { keys: ['KeyB'] },
-  mode: { tap: true }, center: { tap: true },
+  // the police calls (the police light shows them): the game's own keys for them (Options › Controllers)
+  siren: { keys: ['KeyH'] }, spikes: { keys: ['KeyS'] }, block: { keys: ['KeyK'] }, wing: { keys: ['KeyW'] },
+  nextcop: { keys: ['KeyN'] }, copcar: { keys: ['KeyJ'] },
+  mode: { tap: true }, center: { tap: true }, cop: { tap: true },
 };
 const MIN_HOLD = 90;          // ms: a quick tap still lasts a few of the game's frames
 const STICK = 64;             // px (at size 1) from where the thumb landed to full lock
@@ -821,6 +826,7 @@ function setupTouch(mod, canvas, push, keyIndex) {
   };
   size(); addEventListener('resize', size);
   box.toggleAttribute('data-swap', !!settings.touchSwap);
+  box.toggleAttribute('data-cop', !!settings.touchCop);
   const toastEl = box.querySelector('.ttoast'); let toastT = 0;
   const toast = (t, ms = 3000) => { toastEl.textContent = t; toastEl.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { toastEl.hidden = true; }, ms); };
 
@@ -842,6 +848,10 @@ function setupTouch(mod, canvas, push, keyIndex) {
     try { navigator.vibrate?.(8); } catch {}
     if (c === 'mode') queueMicrotask(nextSteer);              // after this sync is done
     if (c === 'center') { tilt.center = tilt.phi; toast('Straight ahead is how the phone is held now.', 2000); }
+    if (c === 'cop') {
+      settings.touchCop = !settings.touchCop; saveSettings(); box.toggleAttribute('data-cop', settings.touchCop);
+      toast(settings.touchCop ? 'Police calls on: siren, spikes, roadblock, wingman, next cop, cop car.' : 'Police calls hidden.', 2000);
+    }
   };
   const sync = () => {
     const now = performance.now(), want = new Set();
