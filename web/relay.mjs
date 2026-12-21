@@ -195,6 +195,9 @@ const roomInfo = (r) => ({
   race: roomRace(r),
 });
 
+// the rooms anyone can see (discord.mjs)
+export const listedRooms = () => [...rooms.values()].filter((r) => r.listed).map(roomInfo);
+
 // room browser updates: soon after any change, and every few seconds for the pings
 let listTimer = null;
 function roomsChanged() { if (!listTimer) listTimer = setTimeout(pushRooms, 300); }

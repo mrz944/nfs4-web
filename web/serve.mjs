@@ -20,8 +20,9 @@ import { execFileSync, spawn } from 'node:child_process';
 import { appendFileSync, createReadStream, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { clientIp, countTurnedAway, notOurPage, handleUpgrade, misses, listenRaw, liveSummary, onRoomCreated, servedBuild, roomStats, setPlayers, setPlayLog } from './relay.mjs';
+import { clientIp, countTurnedAway, notOurPage, handleUpgrade, misses, listenRaw, liveSummary, onRoomCreated, servedBuild, roomStats, setPlayers, setPlayLog, listedRooms } from './relay.mjs';
 import { createPush, dailyRace } from './push.mjs';
+import { createAlerts } from './discord.mjs';
 import { createAnalytics } from './analytics.mjs';
 import { createPlayers, foldName } from './players.mjs';
 import { playersSection } from './player-stats.mjs';
@@ -226,6 +227,8 @@ const push = createPush(join(data, 'push'));
 onRoomCreated((r) => push.roomOpened(r));
 const daily = dailyAt ? dailyRace(dailyAt, (m) => push.notify(m)) : null;
 if (dailyAt && !daily) { console.error('--daily needs HH:MM'); process.exit(1); }
+// open rooms on Discord (discord.mjs): only where build/discord/ has a token and alerts.json
+createAlerts(join(data, 'discord'), { site: 'https://nfs4.xyz/', game: 'NFS4 High Stakes', list: listedRooms }).start();
 
 // start page activity (/__live): who is online now, the most active players (time spent in
 // online games, from relay.mjs play-*.jsonl; per player, under the current name, or per name

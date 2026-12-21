@@ -84,7 +84,7 @@ export const memberView = (c) => ({ car: c.car || '', trans: c.trans || 'auto', 
 const CHAT_KEEP = 50, CHAT_MAX = 200;
 const BANNED = ['nigg', 'fagg', 'hitler', 'nazi', 'kike', 'retard', 'rape', 'pedo', 'cunt', 'whore', 'chink', 'spic'];
 const leet = (s) => s.toLowerCase().replace(/[0@]/g, 'o').replace(/[1!|]/g, 'i').replace(/3/g, 'e').replace(/4/g, 'a').replace(/[5$]/g, 's').replace(/7/g, 't').replace(/[^a-z]/g, '');
-const mask = (t) => t.replace(/\S+/g, (w) => (BANNED.some((b) => leet(w).includes(b)) ? '*'.repeat(w.length) : w));
+export const mask = (t) => t.replace(/\S+/g, (w) => (BANNED.some((b) => leet(w).includes(b)) ? '*'.repeat(w.length) : w));
 // a chat line from a member, or a reason it was dropped (limits: 1 a second, 20 a minute, no
 // repeats within 10 s)
 export function chatLine(c, text) {
