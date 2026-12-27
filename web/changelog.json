@@ -2,6 +2,11 @@
   "game": "NFS4 High Stakes",
   "about": "What changed on nfs4.xyz, day by day. Kinds: new, improved, fixed. Days run 05:00 to 05:00 Polish time. nfs3-webgl's tools/discord/changelog.mjs posts them to Discord.",
   "days": [
+    { "date": "2026-12-27", "items": [
+      ["new", "Online races say when a connection is slow, and whose: a short line at the bottom of the screen names the host or tells you it is your own connection. The room marks that player as unsteady and says what helps, like a network cable, 5 GHz Wi-Fi or pausing downloads. When it happens, other cars may jump around; your own keeps driving. Being far apart alone does not set it off."],
+      ["fixed", "Online races: the line about who hosts no longer covers the lap time. It shows only when the automatic start gets stuck and you have to join in the game's own menus."],
+      ["fixed", "Phones and tablets: the small buttons for camera, look back and police calls no longer cover the lap time and the map. (At 640x480 they stay at the top in solo races.)"]
+    ] },
     { "date": "2026-12-19", "items": [
       ["new", "Phones: a police-light button in the top row (next to camera and look back) shows the cop's buttons for Hot Pursuit: Siren, Spikes, Roadblock, Wingman, Next Cop and Cop Car. Tap it again to hide them; the page remembers. On a keyboard they're H, S, K, W, N and J."]
     ] },
