@@ -194,6 +194,8 @@ export function setupRoom(d) {
       ping.append(el('span', { className: r != null ? d.pingClass(r) : 'muted', textContent: r != null ? `${Math.round(r)} ms` : '…' }),
         el('span', { className: 'muted', textContent: ` ${p.direct ? (p.turn ? 'TURN' : 'direct') : 'server'}` }));
     } else ping.append(el('span', { className: 'muted', textContent: link }));
+    const uneven = me ? net.links?.mine && net.links.show : !net.links?.mine && net.links?.slow.some((x) => x.id === id);
+    if (uneven && d.gameReady()) ping.prepend(el('span', { className: 'uneven', textContent: 'unsteady ', title: me ? 'Your connection' : 'The connection between you and this player' }));
     const li = el('li', { className: `m-${status[0]}${me ? ' me' : ''}` },
       el('span', { className: 'light', title: status[1] }), who, el('span', { className: 'st', textContent: status[1] }), car, ping);
     if (net.isOwner && !me) {
@@ -272,6 +274,30 @@ export function setupRoom(d) {
     }
     return best && { id: best.id, why: 'best connection to everyone' };
   }
+  // An unsteady connection (net.js LinkWatch), told here before the race and over the game in it.
+  // Not while the game files come in: that download is what fills the line.
+  const late = (ms) => (ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms / 10) * 10} ms`);
+  const names = (l) => { const n = l.slow.map((x) => nameOf(x.id)); return n.length > 2 ? `${n[0]}, ${n[1]} and ${n.length - 2} more` : n.join(' and '); };
+  const HELPS = 'a network cable or 5 GHz Wi-Fi, sitting closer to the router, and no downloads or streaming on the same network.';
+  function drawLinks() {
+    const l = net.links, note = $('net-note') || el('p'), host = L()?.launch?.host;
+    const tell = !!l?.show && !!net.id && d.gameReady();
+    note.hidden = !tell;
+    if (tell) {
+      const others = l.mine ? null : names(l);
+      note.replaceChildren(el('b', { textContent: l.mine ? 'Your connection is unsteady right now' : `The connection to ${others} is unsteady right now` }),
+        ` (delays up to ${late(l.ms)}): cars may jump around in a race${l.mine && hostGuess()?.id === net.id ? ', for everyone if you host' : ''}. What helps${l.mine ? '' : ', for either of you'}: ${HELPS}`);
+    }
+    // over the running race: one short line, gone 10 s after the last delay
+    if (!ov && !(tell && l.race && d.gameRunning())) return;
+    const line = overlayBox().querySelector('#net-slow');
+    line.hidden = !(tell && l.race && d.gameRunning());
+    if (line.hidden) return;
+    const me = host === net.id;
+    line.textContent = l.mine ? `⚠ Your connection is slow (up to ${late(l.ms)})${me ? ': you host, so cars may jump for everyone' : ': cars may jump'}`
+      : me || !host ? `⚠ Slow connection to ${names(l)} (up to ${late(l.ms)}): cars may jump`
+      : `⚠ Slow connection to ${nameOf(host)}, the host (up to ${late(l.slow.find((x) => x.id === host)?.ms ?? l.ms)}): cars may jump`;
+  }
   function drawBar() {
     const l = L(); if (!l) return;
     const n = ids().length, r = readyIds().length, me = memberOf(net.id);
@@ -348,7 +374,7 @@ export function setupRoom(d) {
     const inRoom = !!net.id && !!L();
     $('room-grid').hidden = !inRoom; $('ready-bar').hidden = !inRoom;
     if (!inRoom) return;
-    drawRace(); drawCar(); drawResults(); drawMembers(); drawBar();
+    drawRace(); drawCar(); drawResults(); drawMembers(); drawBar(); drawLinks();
   }
 
   // ---- inputs
@@ -379,6 +405,7 @@ export function setupRoom(d) {
   // a new class from the owner may rule out the car (the classes are known once the files are read)
   net.addEventListener('lobby', () => { if (net.id && (cars || !memberOf(net.id).car)) fixCar(); draw(); });
   net.addEventListener('status', draw);
+  net.addEventListener('links', drawLinks);
   net.addEventListener('chat', (e) => { drawChat(); overlay(e.detail); });
   net.addEventListener('kicked', () => d.message?.('The room\'s owner removed you from the room.'));
   let wasIn = false;
@@ -402,6 +429,7 @@ export function setupRoom(d) {
   function overlayBox() {
     if (ov) return ov;
     ov = el('div', { id: 'chat-ov' },
+      el('div', { id: 'net-slow', hidden: true }),
       el('div', { id: 'chat-ov-lines' }),
       el('form', { id: 'chat-ov-form', hidden: true }, el('input', { id: 'chat-ov-in', maxLength: 200, placeholder: 'Chat (Enter sends, Esc closes)', autocomplete: 'off' })),
       el('button', { id: 'chat-ov-btn', type: 'button', title: 'Chat (` key)', textContent: '💬' }, el('span', { id: 'chat-ov-n' })));

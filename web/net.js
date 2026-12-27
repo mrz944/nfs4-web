@@ -63,6 +63,76 @@ export function unframe(rx, m) {
   return out;
 }
 
+// Which connections are unsteady right now, looked at every 2 s (Net.watchLinks). Nothing in NFS4's
+// races waits for the network (runtime/net.c): when packets stop coming for a moment, again and
+// again (busy or weak Wi-Fi, a download on the same line), the other cars jump. So:
+//  - in a race: the longest pause between two packets from a player in each 2 s;
+//  - in the room, without a race's packets: the round trip against what it usually is on that link.
+// A link is slow after 3 bad looks of the last 8, and fine again after 10 s without one. The rule is
+// NFS3 Web's, with 300 ms instead of 200: a short pause is guessed over. In 104 races of the page
+// logs (5-26 December 2026) it was on in 7%; how a race felt isn't in them.
+export const WATCH = { gapMs: 300, pauseMs: 5000, need: 3, of: 8, clean: 5, warm: 2, packets: 20,
+  rttOver: 100, rttMin: 180, usual: 90 };
+class Steady {
+  constructor() { this.reset(); }
+  reset() { this.last = []; this.on = false; this.good = 0; this.worst = 0; }
+  // one look: how long it took (ms), and whether that is bad
+  look(ms, bad) {
+    this.last.push(bad ? ms : 0); if (this.last.length > WATCH.of) this.last.shift();
+    this.good = bad ? 0 : this.good + 1;
+    if (!this.on && this.last.filter(Boolean).length >= WATCH.need) this.on = true;
+    else if (this.on && this.good >= WATCH.clean) { this.on = false; this.last = []; }
+    this.worst = this.on ? Math.max(...this.last) : 0;
+  }
+}
+// a round trip (to a player, or to the server) against its usual: the lowest fifth of the last 3 minutes
+class Trip extends Steady {
+  reset() { super.reset(); this.all = []; }
+  add(ms) {
+    if (!Number.isFinite(ms)) return;
+    this.all.push(ms); if (this.all.length > WATCH.usual) this.all.shift();
+    const usual = [...this.all].sort((a, b) => a - b)[Math.floor(this.all.length * 0.2)];
+    this.look(ms, ms >= Math.max(WATCH.rttMin, usual + WATCH.rttOver));
+  }
+}
+export class LinkWatch {
+  constructor() { this.links = new Map(); this.server = new Trip(); }
+  // peers: [{ id, packets, gap, rtt, server, says }]: the packets from that player since the last
+  // look and the longest pause between them, the round trip to it, its own to the server, and
+  // the delay its page has on the link to us if it calls that slow; server: our round trip to the server; host: the
+  // race's host (its id; none in a game made in the game's own menus), me: whether that is us.
+  // Gives { show, mine, slow: [{ id, ms }], ms, race }. mine: it is this player's own connection.
+  // show: worth telling. In a race the host's packets pace everyone's game, so a guest hears only
+  // about the way to the host; a slow link between two guests changes nothing they can see.
+  look(peers, { server, host, me } = {}) {
+    this.server.add(server);
+    for (const id of this.links.keys()) if (!peers.some((p) => p.id === id)) this.links.delete(id);
+    let race = false;
+    for (const p of peers) {
+      let l = this.links.get(p.id);
+      if (!l) this.links.set(p.id, (l = { gaps: new Steady(), trip: new Trip(), server: new Trip(), racing: 0, quiet: 0 }));
+      l.trip.add(p.rtt); l.server.add(p.server); l.says = Number(p.says) || 0;
+      if (p.packets >= WATCH.packets) {
+        l.racing++; l.quiet = 0;
+        // the first seconds of a race load and catch up; a very long pause is the game's (Esc, a restart)
+        if (l.racing > WATCH.warm && p.gap < WATCH.pauseMs) l.gaps.look(p.gap, p.gap >= WATCH.gapMs);
+      } else if (l.racing && ++l.quiet >= 2) { l.racing = 0; l.gaps.reset(); }   // (one look may fall between two of the worker's reports)
+      race ||= l.racing > 0;
+    }
+    const seen = [...this.links].filter(([, l]) => !race || l.racing), of = (l) => (race ? l.gaps : l.trip);
+    const slow = seen.filter(([, l]) => of(l).on).map(([id, l]) => ({ id, ms: Math.round(of(l).worst) })).sort((a, b) => b.ms - a.ms);
+    // Ours: (nearly) every link is slow, seen from here or from the other ends (a full upload only
+    // shows there), or our way to the server is slow too and that player's isn't. With one other
+    // player and nothing at the server either way, it stays "the connection to them".
+    const n = seen.length, most = (k) => k >= 2 && k >= Math.ceil(n * 0.75);
+    const theirs = race ? seen.filter(([, l]) => l.says).length : 0;
+    const ours = this.server.on && slow.length >= n / 2 && !(n === 1 && seen[0][1].server.on);
+    const mine = race ? most(slow.length) || most(theirs) || (slow.length > 0 && ours) : most(slow.length) || this.server.on;
+    const show = !race || me || !host ? mine || slow.length > 0 : slow.some((x) => x.id === host);
+    return { show, mine, slow, race, ms: Math.max(0, ...slow.map((x) => x.ms), ...(mine ? race ? seen.map(([, l]) => l.says) : [Math.round(this.server.worst)] : [])) };
+  }
+}
+
 export class Net extends EventTarget {
   constructor() {
     super();
@@ -85,6 +155,7 @@ export class Net extends EventTarget {
     this.worker = null; this.workerOn = false; this.workerRelay = false; this.canTransfer = null;
     this.load = { out: 0, in: 0, ms: 0 };   // the page's own packet work, for the lag log (pageLoad)
     this.ice = ICE; this.iceAt = 0; this.turn = false;
+    this.links = null;           // which connections are unsteady (watchLinks)
     this.player = null;          // () => Promise<{k, s}>: the page's player key (players.mjs), sent with create/hello
     this.lobby = null;           // the room as the race's lobby (lobby.mjs): race, members' cars and Ready, chat, phase
   }
@@ -199,7 +270,7 @@ export class Net extends EventTarget {
     else if (m.t === 'welcome') {
       this.id = m.id; this.room = m.room; this.info = m.info; this.token = m.token; this.cc = m.cc || '';
       this.launchSeen = m.lobby?.launch?.id;     // new in the room: a launch going on isn't ours
-      this.setLobby(m.lobby);
+      this.setLobby(m.lobby); this.watchLinks();
       for (const p of m.peers) this.addPeer(p.id, p.name, true, p.state, p.cc);   // we are the newcomer: we call them
       this.emit('status');
       this.waiting?.resolve(m); this.waiting = null;
@@ -226,6 +297,7 @@ export class Net extends EventTarget {
     else if (m.t === 'info' && m.data?.rtt) {
       this.pingTable.set(m.from, m.data.rtt); if (m.data.fps) this.fpsTable.set(m.from, m.data.fps);
       const p = this.peers.get(m.from); if (p && Number.isFinite(m.data.relay)) p.relayRtt = m.data.relay;
+      if (p) p.says = { ms: Math.min(WATCH.pauseMs, Number(m.data.slow?.[this.id]) || 0), at: performance.now() };
       this.emit('status');
     }
   }
@@ -290,6 +362,7 @@ export class Net extends EventTarget {
   dropRoom() {
     for (const id of [...this.peers.keys()]) this.closePeer(id);
     this.id = null; this.room = null; this.info = null; this.lobby = null; this.pingTable.clear(); this.queue = [];
+    clearInterval(this.watchTimer); if (this.links) { this.links = null; this.emit('links', null); }
   }
   closePeer(id) {
     const p = this.peers.get(id); if (!p) return;
@@ -304,7 +377,7 @@ export class Net extends EventTarget {
   addPeer(id, name, initiator, state = 'lobby', cc = '') {
     this.fetchIce();
     const p = { name, state, cc, pc: new RTCPeerConnection({ iceServers: this.ice }), dc: null, rtt: null, direct: false, turn: false,
-                tx: { seq: 0, hist: [] }, rx: { hi: null, seen: new Set(), gaps: 0, recovered: 0 },
+                tx: { seq: 0, hist: [] }, rx: { hi: null, seen: new Set(), gaps: 0, recovered: 0 }, look: { packets: 0, gap: 0 }, says: null,
                 ctr: { tx: 0, txRelay: 0, rx: 0, rxRelay: 0, last: 0, maxGap: 0, gaps: 0, recovered: 0 } };
     this.peers.set(id, p);
     this.postPeers();
@@ -447,7 +520,7 @@ export class Net extends EventTarget {
         const p = this.peers.get(id); if (!p) continue;
         const c = p.ctr; c.tx += tx; c.txRelay += txRelay; c.rx += rx; c.rxRelay += rxRelay;
         p.rx.gaps += gaps || 0; p.rx.recovered += recovered || 0; p.rx.hi = (p.rx.hi || 0) + (rx - rxRelay);
-        c.maxGap = Math.max(c.maxGap, maxGap || 0);
+        c.maxGap = Math.max(c.maxGap, maxGap || 0); p.look.packets += rx; p.look.gap = Math.max(p.look.gap, maxGap || 0);
         if (lastAgo >= 0) { c.last = performance.now() - lastAgo; c.reported = performance.now(); }
       }
     };
@@ -501,11 +574,12 @@ export class Net extends EventTarget {
   fromRelay(f) { if (f.length > 6) this.deliver(hex(f.subarray(0, 6)), f.subarray(6), true); }
   deliver(srcId, pkt, relayed = false) {
     const mod = this.mod;
-    const c = this.peers.get(srcId)?.ctr;
+    const from = this.peers.get(srcId), c = from?.ctr;
     if (c) {
       const now = performance.now();
       c.rx++; if (relayed) c.rxRelay++;
-      if (c.last) c.maxGap = Math.max(c.maxGap, now - c.last);
+      from.look.packets++;
+      if (c.last) { c.maxGap = Math.max(c.maxGap, now - c.last); from.look.gap = Math.max(from.look.gap, now - c.last); }
       c.last = now;
     }
     if (!mod) { if (this.queue.length < 256) this.queue.push([srcId, pkt]); return; }
@@ -538,7 +612,8 @@ export class Net extends EventTarget {
     for (const [id, p] of this.peers) { const r = this.rttTo(p); if (r != null) rtt[id] = Math.round(r); links[id] = p.direct ? (p.turn ? 'turn' : 'direct') : 'relay'; }
     this.pingTable.set(this.id, rtt);
     if (this.myFps) this.fpsTable.set(this.id, this.myFps);
-    if (this.peers.size) this.send({ t: 'info', data: { rtt, links, fps: this.myFps || undefined, relay: this.relayRtt != null ? Math.round(this.relayRtt) : undefined } });
+    if (this.peers.size) this.send({ t: 'info', data: { rtt, links, fps: this.myFps || undefined, relay: this.relayRtt != null ? Math.round(this.relayRtt) : undefined,
+      slow: this.links?.race && this.links.slow.length ? Object.fromEntries(this.links.slow.map((x) => [x.id, x.ms])) : undefined } });
     // and to the game, which moves the others' cars ahead by how old their updates are (net.c)
     const mod = this.mod;
     if (mod?._rt_net_peer_rtt) for (const [id, r] of Object.entries(rtt)) {
@@ -547,6 +622,26 @@ export class Net extends EventTarget {
       mod.HEAPU8[p + 12] = 0;
       mod._rt_net_peer_rtt(p, r); mod._free(p);
     }
+  }
+  // Every 2 s in a room: which connections are unsteady (LinkWatch), as this.links and a 'links'
+  // event; the log gets a line when there is something to tell and when it is over.
+  watchLinks() {
+    const watch = new LinkWatch(); let since = 0, worst = 0;
+    this.links = null; clearInterval(this.watchTimer);
+    this.watchTimer = setInterval(() => {
+      if (globalThis.document?.hidden) { for (const p of this.peers.values()) p.look = { packets: 0, gap: 0 }; return; }   // timers sleep there
+      const now = performance.now(), host = this.lobby?.launch?.host;
+      const l = this.links = watch.look([...this.peers].map(([id, p]) => {
+        const { packets, gap } = p.look; p.look = { packets: 0, gap: 0 };
+        return { id, packets, gap, rtt: this.rttTo(p), server: p.relayRtt, says: p.says?.at > now - 6000 ? p.says.ms : 0 };
+      }), { server: this.relayRtt, host, me: host === this.id });
+      if (l.show) worst = Math.max(worst, l.ms);
+      if (l.show && !since) {
+        since = now;
+        this.emit('log', `links: ${l.mine ? 'our own connection' : l.slow.map((x) => `${this.peers.get(x.id)?.name}${x.id === host ? ' (host)' : ''}`).join(', ')} unsteady ${l.race ? 'in the race' : 'in the room'}, up to ${l.ms} ms`);
+      } else if (!l.show && since) { this.emit('log', `links: steady again after ${Math.round((now - since) / 1000)} s, up to ${worst} ms`); since = worst = 0; }
+      this.emit('links', l);
+    }, 2000);
   }
   // The host's input counts at once, a client's after one round trip to the host,
   // so the best host is the member whose worst round trip to anyone is smallest.
