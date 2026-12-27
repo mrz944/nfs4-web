@@ -469,6 +469,12 @@ if (location.protocol === 'http:' && /(^|\.)nfs4\.xyz$/.test(location.hostname))
     --t: calc(8px + env(safe-area-inset-top)); --row: var(--t); --S: var(--l); --E: var(--r);
     -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   #touch[data-swap] { direction: rtl; --S: var(--r); --E: var(--l); }
+  /* the row of small buttons: at the top of the screen where it fits above the picture (upright, large
+     tablets), else right under the race's lap and map at the picture's top left. main.js knows the picture:
+     --ar its height over its width, --hud 0 in the menus */
+  #touch { --h: 100vh; --pic: min(var(--h), 100vw * var(--ar, .5625)); --bar: calc((var(--h) - var(--pic)) / 2);
+    --row: max(var(--t), min(var(--bar) + var(--pic) * var(--hud, .26) + 5px, (var(--t) + 44 * var(--u) - 5px - var(--bar)) * 1000)); }
+  @supports (height: 100dvh) { #touch { --h: 100dvh; } }
   body:has(#netbadge:not([hidden])) #touch { --row: calc(var(--t) + 40px); }
   #touch *, #screen, #screen * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   #touch[hidden], #touch.away { display: none; }
@@ -510,7 +516,7 @@ if (location.protocol === 'http:' && /(^|\.)nfs4\.xyz$/.test(location.hostname))
   #touch[data-cop] .c-cop { background: rgba(62, 242, 208, .35); }
   /* the police calls (Hot Pursuit as the cop): a row under the top one, shown by the police light */
   #touch .tcop { position: absolute; left: var(--l); top: calc(var(--row) + 52 * var(--u)); display: none; gap: calc(6 * var(--u)); flex-wrap: wrap;
-    max-width: calc(100vw - var(--l) - var(--r) - 200px); direction: ltr; pointer-events: none; }
+    max-width: calc(100vw - var(--l) - var(--r) - 100px); direction: ltr; pointer-events: none; }
   #touch[data-cop] .tcop { display: flex; }
   #touch .tcop .tk { position: static; height: calc(34 * var(--u)); padding: 0 calc(10 * var(--u)); border-radius: calc(17 * var(--u)); font-size: calc(11 * var(--u)); }
   #touch .c-mode { top: var(--t); right: calc(var(--r) + 42px); }

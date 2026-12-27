@@ -1535,6 +1535,11 @@ function startPerfLog(mod) {
     const now = performance.now(), secs = (now - t) / 1000; t = now;
     const cur = stats(), [pub, rep, wait] = cur.map((v, i) => v - prev[i]); prev = cur;
     const [, , , scale, fw, fh] = cur;
+    if (scale > 0 && fw && fh) {      // for the touch buttons' row (index.html): the picture's shape, and whether it is the menus'
+      // (640x480; a race can be that small too, which only an online one tells)
+      const s = $('touch').style; s.setProperty('--ar', (fh / fw).toFixed(4));
+      if (fw / scale <= 640 && autoState !== AUTO.RACING) s.setProperty('--hud', '0'); else s.removeProperty('--hud');
+    }
     if (scale > 0 && fw && fh) canvasCap = { w: Math.round(fw / scale * applied), h: Math.round(fh / scale * applied) };
     const shown = hitch.frames / secs, made = pub / secs, waitShare = wait / (secs * 1000);
     const iv = hitch.intervals.sort((a, b) => a - b), hz = iv.length > 10 ? 1000 / iv[Math.floor(iv.length * 0.1)] : 60;
@@ -1583,7 +1588,7 @@ function showNetBadge() {
     b.textContent = `${s.name || 'Room ' + s.room} · ${s.players} player${s.players === 1 ? '' : 's'}` + (s.peers.length ? ' · ' + s.peers.join(' · ') : ' · waiting for friends')
       + (s.best ? ` · best host: ${s.best.name}${s.best.me ? ' (create the game)' : ''}` : '');
   };
-  b.hidden = false; draw();
+  draw();
   net.addEventListener('status', draw);
   net.addEventListener('lobby', draw);
   b.onclick = () => navigator.clipboard?.writeText(roomLink(net.room)).then(() => { b.textContent = 'Room link copied'; setTimeout(draw, 1200); });
