@@ -1289,17 +1289,18 @@ function park(on) {
   if (gameGain) gameGain.gain.value = on ? 0 : Math.max(0, Math.min(100, Number(settings.volume) || 0)) / 100;
   if (on) { releaseKeys?.(); try { document.exitPointerLock?.(); } catch {} }
   $('setup-wrap').hidden = !on; $('bg').hidden = !on;            // the page's backdrop again (the game hid it)
-  $('hint').hidden = true; $('netbadge').hidden = on;
+  $('hint').hidden = true; drawBadge();
   if (on) { $('loading').hidden = true; showScreen('online'); scrollTo({ top: 0 }); }
   if (net.id) net.setState(on ? 'lobby' : 'game');
   if (!on) chatOverlayOn();
   onParked();
 }
 function autoBegin(mod) {
-  if (!autoPlan || !mod?._rt_auto_start) { if (autoPlan) log('auto: this game build has no autopilot'); autoPlan = null; return; }
+  if (!autoPlan || !mod?._rt_auto_start) { if (autoPlan) log('auto: this game build has no autopilot'); autoPlan = null; drawBadge(); return; }
   autoHold = true; autoGoAt = 0; autoGoPlayers = 0; autoState = AUTO.OFF;            // (not the last race's results any more)
   mod.ccall('rt_auto_start', null, ['number', 'number', 'string', 'number'], [autoPlan.role, autoPlan.seats, autoPlan.race, autoPlan.run]);
   log(`auto: ${autoPlan.role === 1 ? 'hosting' : 'joining'} the room's race (${autoPlan.seats} players, ${autoPlan.race})`);
+  drawBadge();
 }
 function autoText(s) {
   const host = autoPlan?.role === 1 ? null : net.peers.get(autoPlan?.host)?.name || 'the host';
@@ -1310,7 +1311,7 @@ function autoText(s) {
 }
 function autoChanged(s) {
   const was = autoState;
-  autoState = s;
+  autoState = s; drawBadge();
   log('auto: state', s);
   net.setAuto(s, autoPlan?.launch);
   // the race is over for this player (its results screen, or the game's menus after it): a
@@ -1561,14 +1562,19 @@ function startPerfLog(mod) {
   document.addEventListener('visibilitychange', () => log(`perf: tab ${document.visibilityState}`));
 }
 
+// The line over an online game's top left. The room starts its races by itself: nothing to say
+// then, and the game's lap time is under it. It is for the game's own menus: the room's players, or,
+// when the automatic start got stuck, whose game to join there.
+let drawBadge = () => {};
 function showNetBadge() {
   const b = $('netbadge');
-  const draw = () => {
+  const draw = drawBadge = () => {
+    b.hidden = parked || (!!autoPlan && autoState !== AUTO.FAILED);
+    if (b.hidden) return;
     const s = net.summary();
     const l = net.lobby?.launch;
     if (l) {
-      // the room started this race: who creates the game in the game's menus (until the automatic
-      // start, docs/web-lobby-plan.md, does it)
+      // the room started this race, but not its game: who creates that in the game's menus
       const host = l.host === net.id ? null : net.peers.get(l.host)?.name || 'the host';
       b.textContent = host ? `${host} hosts: in the game, Connect Players › Network IPX, pick ${host}'s game and Join Game`
         : 'You host: in the game, Connect Players › Network IPX › Create Game, then Start Race when everyone is in';
