@@ -21,7 +21,7 @@
  * both games went on at once (NFS3's two-player freeze after a pause doesn't happen here).
  */
 #define _GNU_SOURCE
-#include "rt.h"
+#include "hooks.h"
 #include <pthread.h>
 #include <time.h>
 #include <unistd.h>
@@ -135,6 +135,19 @@ void net_test_stall(void) {
     double now = tnow();
     if (now - last >= every) { if (last > 0) { rt_log("net: test stall %.0f ms", len * 1000); usleep((useconds_t)(len * 1e6)); now = tnow(); } last = now; }
 }
+/* RT_CARLOG=ms (testing): that often, each car's position and speed (m, m/s). Called once a frame. */
+void net_test_cars(void) {
+    static int every = -1; static double last; double now = tnow();
+    if (every < 0) every = getenv("RT_CARLOG") ? atoi(getenv("RT_CARLOG")) : 0;
+    if (every <= 0 || now - last < every / 1000.0) return;
+    last = now; char b[768]; int k = 0;
+    for (uint32_t i = 0; i < 8; i++) {
+        uint32_t car = RD32(0x661a88u + 4 * i); if (car < 0x400000u || car + 0xad4u > GUEST_SIZE) break;
+        float v[6]; memcpy(v, G + car + 8, 12); memcpy(v + 3, G + car + 0x14, 12);
+        k += snprintf(b + k, sizeof b - (size_t)k, " %u:(%.2f,%.2f,%.2f %.1f)", i, v[0], v[1], v[2], sqrtf(v[3] * v[3] + v[4] * v[4] + v[5] * v[5]));
+    }
+    if (k) rt_log("cars @%.4f s%u%s", fmod(now, 1000.0), RD32(0x853b34u), b);
+}
 /* RT_NET_GAPS=1 (testing): every 2 s while the race runs, the longest wait for its next 64 Hz step
  * (0x853b34, netrate.c) and the steps taken. A race that waits for the network shows here as a gap
  * far above a frame. Called once a frame. */
@@ -149,7 +162,63 @@ void net_test_gaps(void) {
         win_t = now; worst = 0; steps = 0;
     }
 }
+/* The others in the room: each one's last packet, and when the page said it left (0: it's here). */
+static pthread_mutex_t peer_mu = PTHREAD_MUTEX_INITIALIZER;
+static struct { uint8_t node[6]; double heard, left; } peers[16];
+static int peers_n;
+static int peer_slot(const uint8_t node[6]) {
+    int i = 0;
+    while (i < peers_n && memcmp(peers[i].node, node, 6)) i++;
+    if (i == peers_n) {
+        if (peers_n < 16) peers_n++; else for (int j = i = 0; j < 16; j++) if (peers[j].heard < peers[i].heard) i = j;
+        memcpy(peers[i].node, node, 6); peers[i].heard = peers[i].left = 0;
+    }
+    return i;
+}
+static void peer_heard(const uint8_t node[6]) {
+    if (!memcmp(node, self_node, 6)) return;
+    double now = tnow();
+    pthread_mutex_lock(&peer_mu);
+    int i = peer_slot(node);
+    peers[i].heard = now; if (peers[i].left && now - peers[i].left > 1.0) peers[i].left = 0;      /* (under way as it left) */
+    pthread_mutex_unlock(&peer_mu);
+}
+/* A pause ends when every player has answered: 0x4fbf90 (eax 20 s, edx the phase) waits for them
+ * one after another and calls the message pump 0x54a790 while it does. For a player who left
+ * meanwhile the host waited the whole 20 s, and everyone with it. Now the race goes on without a
+ * player who left the room, or who hasn't sent anything for GONE_S (paused, every game still sends
+ * the host 4 packets a second; measured: never 0.3 s without one). The game's own way to drop a
+ * player does the rest. Only the host waits here, and only in the pause menu (0x51cf00). */
+#define GONE_S 6.0
+#define CONN_OF(k) (0x826524u + 4u * (k))      /* -> 0x826140 + 0x70 * n */
+#define CONN_SIZE 0x70u
+static int player_gone(uint32_t k) {
+    uint32_t conn = RD32(CONN_OF(k)); int gone = 0; double now = tnow();
+    if (conn < 0x400000u || conn + CONN_SIZE > GUEST_SIZE) return 0;
+    pthread_mutex_lock(&peer_mu);
+    for (int i = 0; i < peers_n && !gone; i++) for (uint32_t o = 0; o <= CONN_SIZE - 6; o++) if (!memcmp(G + conn + o, peers[i].node, 6)) {      /* its address is in its connection */
+        gone = peers[i].left ? 1 : peers[i].heard > 0 && now - peers[i].heard > GONE_S ? 2 : 0;
+        break;
+    }
+    pthread_mutex_unlock(&peer_mu);
+    return gone;
+}
+void hook_net_pump(CPU *c) {
+    if (RD32(c->r[ESP]) == 0x4fc026u) {                            /* the host's wait: [ebp - 0xc] the player, [ebp - 0x14] the phase */
+        uint32_t bp = c->r[EBP], k = RD32(bp - 0xcu), from = RD32(bp + 0x10u);
+        int gone = from >= 0x51cf00u && from < 0x51d370u && k >= 1 && k <= 7 ? player_gone(k) : 0;
+        if (gone) {
+            rt_log("net: player %u %s: the race goes on without it", k, gone == 1 ? "left the room in the pause" : "isn't heard any more");
+            uint32_t save[8]; memcpy(save, c->r, sizeof save);
+            c->r[EAX] = k; PUSH32(RET_SENTINEL); call_indirect(c, 0x4f21a0u);     /* the game's own way to drop a player */
+            memcpy(c->r, save, sizeof save);
+            WR16(0x8264ecu + 2u * k, (uint16_t)RD32(bp - 0x14u));   /* and its answer, so the wait is over (it clears it) */
+        }
+    }
+    f_0054A790_orig(c);
+}
 static void deliver_now(const uint8_t src[6], const uint8_t *p, int len) {
+    peer_heard(src);
     uint16_t dport = (uint16_t)(p[0] << 8 | p[1]), sport = (uint16_t)(p[2] << 8 | p[3]);
     trace_pkt("in ", src, dport, sport, p + 4, len - 4);
     pthread_mutex_lock(&mu);
@@ -255,6 +324,16 @@ static void transport_send(const uint8_t dst[6], const uint8_t *pkt, int len) {
 }
 EMSCRIPTEN_KEEPALIVE void rt_net_packet(const uint8_t *buf, int len) {   /* [src 6][packet] */
     if (len > 6) net_deliver(buf, buf + 6, len - 6);
+}
+/* the page: its round trip to a peer in ms, every 2 s; below 0: that player left the room */
+EMSCRIPTEN_KEEPALIVE void rt_net_peer_rtt(const char *n, int ms) {
+    if (!n || strlen(n) != 12) return;
+    uint8_t node[6];
+    for (int i = 0; i < 6; i++) { unsigned v; sscanf(n + 2 * i, "%2x", &v); node[i] = (uint8_t)v; }
+    pthread_mutex_lock(&peer_mu);
+    int i = peer_slot(node);
+    if (ms >= 0) peers[i].left = 0; else if (!peers[i].left) peers[i].left = tnow();
+    pthread_mutex_unlock(&peer_mu);
 }
 /* the page calls this after joining a room (before the game opens a socket) */
 EMSCRIPTEN_KEEPALIVE void rt_net_set_node(const char *n) {

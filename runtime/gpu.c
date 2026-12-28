@@ -412,7 +412,7 @@ static void render_frame(GFrame *f) {
         glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 256, 1, 0, GL_RED, GL_UNSIGNED_BYTE, f->fog_lut);
         memcpy(fog_last, f->fog_lut, sizeof fog_last); fog_set = 1;
     }
-    glActiveTexture(GL_TEXTURE0);
+    glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, fog_tex);      /* not the last frame's picture, still bound from showing it: WebGL drops an untextured draw that has its own target bound */
     uint32_t applied = UINT32_MAX;
     gpu_tex_lock();
     for (uint32_t i = 0; i < f->ncmds; i++) {

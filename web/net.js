@@ -369,6 +369,15 @@ export class Net extends EventTarget {
     clearInterval(p.statsTimer); clearTimeout(p.iceTimer); try { p.pc.close(); } catch {}
     this.peers.delete(id); this.pingTable.delete(id);
     this.postPeers();
+    this.tellRtt(id, -1);                       // gone: a race paused right now goes on without them
+  }
+  // to the game: a player's round trip in ms, -1 when they left (net.c)
+  tellRtt(id, ms) {
+    const mod = this.mod; if (!mod?._rt_net_peer_rtt || id.length !== 12) return;
+    const p = mod._malloc(13);
+    for (let i = 0; i < 12; i++) mod.HEAPU8[p + i] = id.charCodeAt(i);
+    mod.HEAPU8[p + 12] = 0;
+    mod._rt_net_peer_rtt(p, ms); mod._free(p);
   }
   send(o) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(o)); }
   emit(type, detail) { this.dispatchEvent(new CustomEvent(type, { detail })); }
@@ -615,13 +624,7 @@ export class Net extends EventTarget {
     if (this.peers.size) this.send({ t: 'info', data: { rtt, links, fps: this.myFps || undefined, relay: this.relayRtt != null ? Math.round(this.relayRtt) : undefined,
       slow: this.links?.race && this.links.slow.length ? Object.fromEntries(this.links.slow.map((x) => [x.id, x.ms])) : undefined } });
     // and to the game, which moves the others' cars ahead by how old their updates are (net.c)
-    const mod = this.mod;
-    if (mod?._rt_net_peer_rtt) for (const [id, r] of Object.entries(rtt)) {
-      const p = mod._malloc(13);
-      for (let i = 0; i < 12; i++) mod.HEAPU8[p + i] = id.charCodeAt(i);
-      mod.HEAPU8[p + 12] = 0;
-      mod._rt_net_peer_rtt(p, r); mod._free(p);
-    }
+    for (const [id, r] of Object.entries(rtt)) this.tellRtt(id, r);
   }
   // Every 2 s in a room: which connections are unsteady (LinkWatch), as this.links and a 'links'
   // event; the log gets a line when there is something to tell and when it is over.
