@@ -110,18 +110,25 @@ export function createPush(dir, { subject = 'https://nfs4.xyz/' } = {}) {
   return { handle, notify, roomOpened, encrypt, get count() { return subs.length; } };
 }
 
-// Daily race: every day at HH:MM server time. next() = the next start (ms since epoch);
-// live while it's under an hour old.
-export function dailyRace(hhmm, notify) {
-  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm || '');
-  if (!m) return null;
-  const at = (d) => { const t = new Date(d); t.setHours(Number(m[1]), Number(m[2]), 0, 0); return t.getTime(); };
-  const next = () => { const now = Date.now(), today = at(now); return now < today + 3600e3 ? today : at(now + 864e5); };
-  let warned = 0, started = 0;
-  setInterval(() => {
-    const t = next(), now = Date.now();
-    if (now >= t - 10 * 60e3 && now < t && warned !== t) { warned = t; notify({ title: 'Daily race in 10 minutes', body: 'Open the page and join the room to race.', url: '/', tag: 'daily' }); }
-    if (now >= t && now < t + 5 * 60e3 && started !== t) { started = t; notify({ title: 'The daily race is on', body: 'Players are gathering now. Join in!', url: '/', tag: 'daily' }); }
-  }, 30e3).unref();
-  return { next, time: hhmm };
+// Daily race: every day at HH:MM server time, or at several times (HH:MM,HH:MM) for players in
+// other parts of the world. next() = the next start (ms since epoch); live while it's under an
+// hour old. starts() = the next start of each time, in the order given.
+// /#race puts everyone who comes in the same room (main.js: Quick Race, by itself).
+export function dailyRace(spec, notify, { now = Date.now, every = true } = {}) {
+  const times = String(spec || '').split(',').map((s) => /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(s.trim()));
+  if (!times.every(Boolean)) return null;
+  const at = (m, t, days = 0) => { const d = new Date(t); d.setDate(d.getDate() + days); d.setHours(Number(m[1]), Number(m[2]), 0, 0); return d.getTime(); };
+  // (yesterday's too: a race at 23:30 is still on after midnight)
+  const nextOf = (m) => [-1, 0, 1].map((k) => at(m, now(), k)).find((t) => now() < t + 3600e3);
+  const starts = () => times.map(nextOf), next = () => Math.min(...starts());
+  const warned = new Set(), started = new Set();
+  function tick() {
+    for (const t of starts()) {
+      const n = now();
+      if (n >= t - 10 * 60e3 && n < t && !warned.has(t)) { warned.add(t); notify({ title: 'Daily race in 10 minutes', body: 'Click to join the room and get ready.', url: '/#race', tag: 'daily' }); }
+      if (n >= t && n < t + 5 * 60e3 && !started.has(t)) { started.add(t); notify({ title: 'The daily race is on', body: 'Players are gathering now. Click to join in!', url: '/#race', tag: 'daily' }); }
+    }
+  }
+  if (every) setInterval(tick, 30e3).unref();
+  return { next, starts, tick, time: times.map((m) => m[0]).join(', ') };
 }

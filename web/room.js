@@ -138,14 +138,14 @@ export function setupRoom(d) {
       if (r.type === 'pursuit' && NOT_IN_PURSUIT.includes(s.key)) continue;
       let opts = s.opts;
       if (s.key === 'track' && r.type === 'pursuit') opts = opts.filter(([v]) => ![7, 8, 9].includes(v));   // (lobby.mjs NO_PURSUIT)
-      const sel = el('select', { disabled: !own, title: own ? '' : 'The room\'s owner sets up the race' });
+      const sel = el('select', { disabled: !own, title: own ? s.hint || '' : 'The room\'s owner sets up the race' });
       for (const [v, t] of opts) sel.append(el('option', { value: JSON.stringify(v), textContent: t, selected: v === r[s.key] }));
       sel.onchange = () => {
         const v = JSON.parse(sel.value);
         net.setRace({ [s.key]: v });
         try { localStorage.setItem('nfs4.race', JSON.stringify({ ...r, [s.key]: v })); } catch {}   // Quick Race makes rooms with it
       };
-      (s.assist ? assists : main).append(el('label', {}, el('span', { textContent: s.label }), sel));
+      (s.assist ? assists : main).append(el('label', {}, el('span', { textContent: s.label, title: s.hint || '' }), sel));
     }
     // open or shut as the player left it: the box is drawn again at every change in the room
     const more = el('details', { className: 'assists', open: assistsOpen }, el('summary', { textContent: 'Driving assists' }), assists);

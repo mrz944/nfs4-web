@@ -1,6 +1,6 @@
 // Local static server for the web build, with the headers shared-memory
 // threads need (cross-origin isolation).
-//   node web/serve.mjs [port] [--game DIR] [--staging [--open]] [--daily HH:MM] [--tailscale [httpsPort]] [--funnel [httpsPort]] [--relay-tcp PORT|PATH] [--data DIR]
+//   node web/serve.mjs [port] [--game DIR] [--staging [--open]] [--daily HH:MM[,HH:MM]] [--tailscale [httpsPort]] [--funnel [httpsPort]] [--relay-tcp PORT|PATH] [--data DIR]
 // --data DIR: where logs, stats, lap records, players and push subscriptions live (default: build/ next to
 // web/); tests point it at a folder of their own.
 // --daily HH:MM: a daily race at that time (server clock): shown on the start page, with push
@@ -226,7 +226,7 @@ const playersStats = playersSection({ players, laps, playDir, logDir, sessionsDi
 const push = createPush(join(data, 'push'));
 onRoomCreated((r) => push.roomOpened(r));
 const daily = dailyAt ? dailyRace(dailyAt, (m) => push.notify(m)) : null;
-if (dailyAt && !daily) { console.error('--daily needs HH:MM'); process.exit(1); }
+if (dailyAt && !daily) { console.error('--daily needs HH:MM, or several: HH:MM,HH:MM'); process.exit(1); }
 // open rooms on Discord (discord.mjs): only where build/discord/ has a token and alerts.json
 createAlerts(join(data, 'discord'), { site: 'https://nfs4.xyz/', game: 'NFS4 High Stakes', list: listedRooms }).start();
 
@@ -258,7 +258,7 @@ function live(res) {
   let build = '';
   try { build = JSON.parse(readFileSync(join(root, 'dist', 'build-info.json'), 'utf8')).built || ''; } catch {}
   res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Cross-Origin-Resource-Policy': 'same-origin' });
-  res.end(JSON.stringify({ ...liveSummary(), top: topPlayers(), daily: daily ? { next: daily.next(), time: daily.time } : null, build }));
+  res.end(JSON.stringify({ ...liveSummary(), top: topPlayers(), daily: daily ? { next: daily.next(), starts: daily.starts(), time: daily.time } : null, build }));
 }
 
 // ICE servers for the page's WebRTC links (/__ice). A third of the direct links never come up
