@@ -2,6 +2,9 @@
   "game": "NFS4 High Stakes",
   "about": "What changed on nfs4.xyz, day by day. Kinds: new, improved, fixed. Days run 05:00 to 05:00 Polish time. nfs3-webgl's tools/discord/changelog.mjs posts them to Discord.",
   "days": [
+    { "date": "2026-12-28", "items": [
+      ["improved", "Online: when two players can't connect to each other directly, their race now goes through a relay close to them (Cloudflare's) instead of our own server. That usually means less delay. Reload the page to get it."]
+    ] },
     { "date": "2026-12-27", "items": [
       ["new", "Online races say when a connection is slow, and whose: a short line at the bottom of the screen names the host or tells you it is your own connection. The room marks that player as unsteady and says what helps, like a network cable, 5 GHz Wi-Fi or pausing downloads. When it happens, other cars may jump around; your own keeps driving. Being far apart alone does not set it off."],
       ["fixed", "Online races: the line about who hosts no longer covers the lap time. It shows only when the automatic start gets stuck and you have to join in the game's own menus."],
