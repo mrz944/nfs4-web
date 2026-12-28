@@ -224,6 +224,7 @@ Everything from NFS3 Web still applies (`RT_HEADLESS`, `RT_DUMP`, `RT_TRACE`, `R
 | **[nfs2se.xyz](https://nfs2se.xyz/)** | Need for Speed II Special Edition |
 | **[nfs3.xyz](https://nfs3.xyz/)** | Need for Speed III: Hot Pursuit ([source](https://github.com/mrz944/nfs3-web)) |
 | **[nfs4.xyz](https://nfs4.xyz/)** | Need for Speed: High Stakes (this repo) |
+| **[nfs5.xyz](https://nfs5.xyz/)** | Need for Speed: Porsche Unleashed |
 
 ## Credits
 
