@@ -4,6 +4,7 @@
   "days": [
     { "date": "2026-12-28", "items": [
       ["new", "Joining the daily race takes one click: from 10 minutes before the start, the Join link on the Play page and the notification put everyone in the same room."],
+      ["new", "If your browser shows only 30 frames per second, a line in the race now tells you, and what helps. It is usually a battery saver: Energy Saver in the browser, or Low Power Mode in the system. Reload the page to get it."],
       ["improved", "The page has a new look: a new logo, a night race out of the city on the front, bolder buttons, and LED-style counters and lap times."],
       ["improved", "The Play page's lap records show the Stock boards' records too, tagged STOCK, and list ten instead of five. Most active players list ten too."],
       ["improved", "Online: when two players can't connect to each other directly, their race now goes through a relay close to them (Cloudflare's) instead of our own server. That usually means less delay. Reload the page to get it."],
