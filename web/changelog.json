@@ -3,7 +3,13 @@
   "about": "What changed on nfs4.xyz, day by day. Kinds: new, improved, fixed. Days run 05:00 to 05:00 Polish time. nfs3-webgl's tools/discord/changelog.mjs posts them to Discord.",
   "days": [
     { "date": "2026-12-28", "items": [
-      ["improved", "Online: when two players can't connect to each other directly, their race now goes through a relay close to them (Cloudflare's) instead of our own server. That usually means less delay. Reload the page to get it."]
+      ["new", "Joining the daily race takes one click: from 10 minutes before the start, the Join link on the Play page and the notification put everyone in the same room."],
+      ["improved", "The page has a new look: a new logo, a night race out of the city on the front, bolder buttons, and LED-style counters and lap times."],
+      ["improved", "The Play page's lap records show the Stock boards' records too, tagged STOCK, and list ten instead of five. Most active players list ten too."],
+      ["improved", "Online: when two players can't connect to each other directly, their race now goes through a relay close to them (Cloudflare's) instead of our own server. That usually means less delay. Reload the page to get it."],
+      ["fixed", "Online races: when someone left while the race was paused, everyone else's game could freeze for about 20 seconds after the pause. Now the race goes on right away."],
+      ["fixed", "Online races no longer wait for a player's intro movies. If someone had them switched on, everyone could wait a minute or more for the start. On your own you still see them. Reload the page to get it."],
+      ["fixed", "Some plain-coloured shapes could be missing from the picture, because browsers skipped them. They are drawn now."]
     ] },
     { "date": "2026-12-27", "items": [
       ["new", "Online races say when a connection is slow, and whose: a short line at the bottom of the screen names the host or tells you it is your own connection. The room marks that player as unsteady and says what helps, like a network cable, 5 GHz Wi-Fi or pausing downloads. When it happens, other cars may jump around; your own keeps driving. Being far apart alone does not set it off."],
