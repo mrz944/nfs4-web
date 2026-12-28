@@ -1515,7 +1515,7 @@ const savedScale = () => {
 function startPerfLog(mod) {
   if (net.id) log(`net: room ${net.room} (${net.info?.name || ''}) as "${$('pname')?.value || ''}" id ${net.id}`);
   const forced = !!forcedScale();
-  let maxScale = savedScale(), slow = 0, applied = maxScale;
+  let maxScale = savedScale(), slow = 0, applied = maxScale, at30 = 0;
   mod._rt_gpu_set_max_scale(maxScale);
   log(`perf: render scale limit ${maxScale}${forced ? ' (fixed: ?scale)' : ` (Sharpness ${settings.quality})`}`);
   const stats = () => { const p = mod._rt_gpu_stats() >> 3; return Array.from(mod.HEAPF64.subarray(p, p + 6)); };
@@ -1557,6 +1557,13 @@ function startPerfLog(mod) {
     const race = scale > 0 && fh / scale > 480, stall = hitch.game > 250;
     const gpuBound = visible && race && !stall && hitch.lastFresh && shown > 5 && shown < 50 && shown < hz * 0.85 && (waitShare > 0.2 || rep > secs * 3);
     slow = gpuBound ? slow + 1 : 0;
+    // a steady 30 frames per second with a game that could do more: the browser or the system saves
+    // battery. The page can't lift that, so after 10 s it says so, once a launch.
+    if (at30 >= 0) {
+      const capped = visible && race && !stall && hz >= 26 && hz <= 36 && shown >= 26 && shown <= 33 && waitShare > 0.5;
+      at30 = capped ? at30 + 1 : 0;
+      if (at30 === 5) { at30 = -1; tellCapped(Math.round(hz), Math.round(made)); }
+    }
     const lower = SCALE_STEPS.find((v) => v < scale);
     if (!forced && slow >= 3 && lower && lower < maxScale) {          // (an older game build stays at 1x: once)
       maxScale = lower; slow = 0;
@@ -1566,6 +1573,16 @@ function startPerfLog(mod) {
     Object.assign(hitch, { raf: 0, game: 0, frames: 0, mainMs: 0, mainMax: 0, intervals: [] });
   }, 2000);
   document.addEventListener('visibilitychange', () => log(`perf: tab ${document.visibilityState}`));
+}
+
+// The line over the race when the browser draws only 30 frames per second (startPerfLog), for 15 s.
+async function tellCapped(hz, made) {
+  let b = null; try { b = await navigator.getBattery?.(); } catch {}
+  log(`perf: the browser draws at ${hz} Hz, the game makes ${made}: ${b ? `battery ${Math.round(b.level * 100)}%${b.charging ? ' charging' : ' on battery'}` : 'battery unknown'}`);
+  const line = $('fps30');
+  line.textContent = b && !b.charging ? 'Your browser shows only 30 frames per second to save battery. Plug in, or turn off Energy Saver or Low Power Mode.'
+    : 'Your browser shows only 30 frames per second. Look for Energy Saver in the browser, or Low Power Mode in the system.';
+  line.hidden = false; setTimeout(() => { line.hidden = true; }, 15000);
 }
 
 // The line over an online game's top left. The room starts its races by itself: nothing to say

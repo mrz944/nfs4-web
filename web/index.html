@@ -396,7 +396,8 @@ if (location.protocol === 'http:' && /(^|\.)nfs4\.xyz$/.test(location.hostname))
   #chat-ov { position: fixed; left: 8px; top: 8px; z-index: 40; max-width: min(420px, 70vw); pointer-events: none; font: 13px var(--ui); }
   #chat-ov-lines .cl { background: rgba(0, 4, 24, .65); padding: 2px 6px; margin-bottom: 2px; color: #fff; transition: opacity 1s; width: max-content; max-width: 100%; }
   #chat-ov-lines .cl.fade { opacity: 0; }
-  #net-slow { position: fixed; left: 50%; bottom: calc(8px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: max-content; max-width: min(60vw, 560px); padding: 3px 8px; text-align: center; background: rgba(60, 8, 4, .75); color: #ffd9c8; box-shadow: inset 0 2px 0 var(--err); }   /* bottom centre: the corners have the game's lap time, standings and map */
+  #net-slow, #fps30 { position: fixed; left: 50%; bottom: calc(8px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: max-content; max-width: min(60vw, 560px); padding: 3px 8px; text-align: center; background: rgba(60, 8, 4, .75); color: #ffd9c8; box-shadow: inset 0 2px 0 var(--err); }   /* bottom centre: the corners have the game's lap time, standings and map */
+  #fps30 { z-index: 40; pointer-events: none; font: 13px var(--ui); } body:has(#net-slow:not([hidden])) #fps30, body.parked #fps30 { display: none; }
   #chat-ov form, #chat-ov button { pointer-events: auto; }
   #chat-ov-in { width: min(360px, 70vw); background: rgba(1, 6, 36, .9); color: #fff; border: 0; padding: 6px 8px; font: 13px var(--ui); box-shadow: inset 0 0 0 2px var(--gold); }
   #chat-ov-btn { position: fixed; left: 8px; bottom: 8px; padding: 4px 8px; opacity: .7; }
@@ -1046,6 +1047,7 @@ if (location.protocol === 'http:' && /(^|\.)nfs4\.xyz$/.test(location.hostname))
   <div class="ttoast" role="status" hidden></div>
   <div class="trotate">Turn your phone sideways</div>
 </div>
+<div id="fps30" role="status" hidden></div>
 <div id="netbadge" hidden title="Click to copy the room link"></div>
 <button id="fullscreen" type="button" hidden title="Fullscreen (Alt+Enter)" aria-label="Fullscreen"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path class="fs-on" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /><path class="fs-off" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5" /></svg></button>
 <div id="fstip" hidden role="status"><b>Fullscreen on iPhone:</b> Safari only lets videos go fullscreen. Open the Share menu (on iOS 26 tap ⋯ first), choose <b>Add to Home Screen</b> and play from that icon: no address bar, the whole screen.</div>
