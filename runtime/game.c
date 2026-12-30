@@ -157,7 +157,12 @@ static void autopilot(void) {
  * sends Esc), RB as Reset and X/Y as the gears, so while it is the game's own, it becomes the same as
  * NFS2 Web's: left stick and triggers drive as before (axis X; axis Y, which the page makes brake -
  * gas), A handbrake, B look behind, X horn (siren), Y camera, RB/LB shift up/down, Back reset, LS
- * lights, RS spike strip. Player 1's table: 19 entries of 4 bytes in the Controllers screen's order
+ * lights, RS spike strip, and the d-pad for the cop's calls (players asked, 2026-12-19): up
+ * roadblock, down wingman, left next cop, right change cop car. The game leaves those four on the
+ * keyboard (N W J K) in its joystick layout, and the d-pad reaches the game as the arrow keys
+ * (web/main.js writePads), which that layout doesn't use in a race; so they become arrow keys
+ * (one key per control: with a controller N W J K no longer call them). Player 1's table: 19
+ * entries of 4 bytes in the Controllers screen's order
  * (steer right, steer left, accelerate, brake, handbrake, shift up, shift down, camera, horn, look
  * behind, reset, spike strip, lights, look left, look right, next cop, wingman, change cop car,
  * roadblock); an entry is a key (04 scancode 00 vk), a button (02 n 00 00; the page's buttons: A B X
@@ -167,14 +172,18 @@ static void autopilot(void) {
  * it with its settings. Reset To Defaults in the game gives its own layout back. RT_PAD_GAME=1 keeps
  * the game's layout. */
 #define CONTROLS_P1 0x7c4724u                    /* settings block 0x7c3c04 + 0xb20 */
-static const uint8_t pad_game[52] = {
+static const uint8_t pad_game[76] = {
     0x01,0xff,0x80,0, 0x01,0x00,0x7f,0, 0x01,0x00,0x7f,1, 0x01,0xff,0x80,1,      /* axes: X steers, Y gas/brake */
     0x02,0,0,0, 0x02,2,0,0, 0x02,3,0,0, 0x02,1,0,0, 0x02,4,0,0,                  /* A handbrake, X/Y gears, B camera, LB horn */
-    0x04,0x30,0,0x42, 0x02,5,0,0, 0x02,6,0,0, 0x02,7,0,0 };                      /* key B look behind, RB reset, Back spike, Start lights */
-static const uint8_t pad_ours[52] = {
+    0x04,0x30,0,0x42, 0x02,5,0,0, 0x02,6,0,0, 0x02,7,0,0,                        /* key B look behind, RB reset, Back spike, Start lights */
+    0x04,0x33,0,0x2c, 0x04,0x34,0,0x2e, 0x04,0x31,0,0x4e, 0x04,0x11,0,0x57,      /* keys , . look left/right, N next cop, W wingman */
+    0x04,0x24,0,0x4a, 0x04,0x25,0,0x4b };                                         /* J change cop car, K roadblock */
+static const uint8_t pad_ours[76] = {
     0x01,0xff,0x80,0, 0x01,0x00,0x7f,0, 0x01,0x00,0x7f,1, 0x01,0xff,0x80,1,
     0x02,0,0,0, 0x02,5,0,0, 0x02,4,0,0, 0x02,3,0,0, 0x02,2,0,0,                  /* A handbrake, RB up, LB down, Y camera, X horn */
-    0x02,1,0,0, 0x02,6,0,0, 0x02,9,0,0, 0x02,8,0,0 };                            /* B look behind, Back reset, RS spike strip, LS lights */
+    0x02,1,0,0, 0x02,6,0,0, 0x02,9,0,0, 0x02,8,0,0,                              /* B look behind, Back reset, RS spike strip, LS lights */
+    0x04,0x33,0,0x2c, 0x04,0x34,0,0x2e, 0x04,0x4b,0,0, 0x04,0x50,0,0,            /* keys , . look left/right; d-pad left next cop, down wingman */
+    0x04,0x4d,0,0, 0x04,0x48,0,0 };                                               /* d-pad right change cop car, up roadblock */
 static void pad_controls(void) {
     static int done = -1;
     if (done < 0) { const char *e = getenv("RT_PAD_GAME"); done = e && *e && *e != '0'; }
@@ -185,6 +194,9 @@ static void pad_controls(void) {
     if (!memcmp(G + CONTROLS_P1, pad_game, sizeof pad_game)) {
         memcpy(G + CONTROLS_P1, pad_ours, sizeof pad_ours);
         rt_log("game: player 1's controller layout set (it was the game's own)");
+    } else if (!memcmp(G + CONTROLS_P1, pad_ours, 52) && !memcmp(G + CONTROLS_P1 + 52, pad_game + 52, 24)) {
+        memcpy(G + CONTROLS_P1 + 52, pad_ours + 52, 24);   /* ours from before the d-pad: the cop's calls added */
+        rt_log("game: player 1's controller layout: the d-pad calls the cop's roadblock, wingman, next cop, cop car");
     }
     done = 1;
 }
