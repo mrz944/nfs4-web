@@ -1467,7 +1467,7 @@ async function start() {
 // a high-DPI screen, battery saving...
 async function deviceInfo() {
   const d = { cores: navigator.hardwareConcurrency || 0, mem: navigator.deviceMemory || 0, dpr: devicePixelRatio || 1,
-    screen: `${screen.width}x${screen.height}`, window: `${innerWidth}x${innerHeight}`, isolated: crossOriginIsolated };
+    screen: `${screen.width}x${screen.height}`, window: `${innerWidth}x${innerHeight}`, isolated: !!self.crossOriginIsolated };
   try {
     const gl = document.createElement('canvas').getContext('webgl2', { powerPreference: 'high-performance' });
     if (!gl) d.gpu = 'no WebGL2';
@@ -2586,8 +2586,8 @@ async function init() {
   watchPads();
   showHomeScreenCard();
   if (isWebApp()) log('started from the home screen (web app)');
-  log('page loaded; crossOriginIsolated =', crossOriginIsolated, '; SharedArrayBuffer =', typeof SharedArrayBuffer);
-  if (!crossOriginIsolated) {
+  log('page loaded; crossOriginIsolated =', !!self.crossOriginIsolated, '; SharedArrayBuffer =', typeof SharedArrayBuffer);
+  if (!self.crossOriginIsolated) {   // (self.: browsers before Chrome 87 have no such name; they get the message below)
     // an app's own browser (Instagram, Facebook...) can't run it: say how to get to a real one
     const app = inAppBrowser();
     if (app) { showInApp(app); dl.notice = 'inapp'; log('in-app browser:', app); track('error', { kind: 'inapp', msg: app }); return; }
