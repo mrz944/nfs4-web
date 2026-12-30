@@ -473,10 +473,54 @@ static Waitable *get_waitable(uint32_t h) {
     if (t == H_EVENT || t == H_MUTEX || t == H_THREAD) return handle_get(h, t);
     return NULL;
 }
+/* the closer thread: closes files only read (CloseHandle below), in the order given */
+typedef struct Closing { File *f; struct Closing *next; } Closing;
+static Closing *closing_head, *closing_tail;
+static pthread_mutex_t closer_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t closer_cv = PTHREAD_COND_INITIALIZER;
+static void *closer_main(void *unused) {
+    (void)unused;
+    pthread_mutex_lock(&closer_mu);
+    for (;;) {
+        while (!closing_head) pthread_cond_wait(&closer_cv, &closer_mu);
+        Closing *k = closing_head; closing_head = k->next; if (!closing_head) closing_tail = NULL;
+        pthread_mutex_unlock(&closer_mu);
+        close(k->f->fd); pthread_mutex_destroy(&k->f->mu); free(k->f->buf); free(k->f); free(k);
+        pthread_mutex_lock(&closer_mu);
+    }
+    return NULL;
+}
+static void closer_add(File *f) {
+    static int started;
+    Closing *k = malloc(sizeof *k);
+    pthread_mutex_lock(&closer_mu);
+    if (!started) { pthread_t t; started = !pthread_create(&t, NULL, closer_main, NULL); if (started) pthread_detach(t); }
+    if (!k || !started) {                         /* no closer: close it here, without the lock */
+        pthread_mutex_unlock(&closer_mu); free(k);
+        int d = bgl_drop(); close(f->fd); pthread_mutex_destroy(&f->mu); free(f->buf); free(f); bgl_restore(d);
+        return;
+    }
+    k->f = f; k->next = NULL;
+    if (closing_tail) closing_tail->next = k; else closing_head = k;
+    closing_tail = k;
+    pthread_cond_signal(&closer_cv);
+    pthread_mutex_unlock(&closer_mu);
+}
 static uint32_t k_CloseHandle(CPU *c, const uint32_t *a) {
     int t = handle_type(A(0));
     if (t == H_EVENT || t == H_MUTEX) ev("close", A(0), (uint32_t)t);
-    if (t == H_FILE) { File *f = handle_get(A(0), H_FILE); close(f->fd); if (f->ro) pthread_mutex_destroy(&f->mu); free(f->buf); free(f); }
+    /* A file: out of the table first. In the browser close() waits for WasmFS's storage thread,
+     * behind every read queued there: players' logs have it at 0.1-1 s often and up to 15 s,
+     * and with the single-core lock held the whole game stopped meanwhile (5.7 s on an Android
+     * phone; a host's game at a race's end, 2026-12-29). A file only read is closed by the
+     * closer thread and the game goes on; one written to is closed here, without the lock. */
+    if (t == H_FILE) {
+        File *f = handle_get(A(0), H_FILE);
+        handle_close(A(0));
+        if (f && f->ro) closer_add(f);
+        else if (f) { int d = bgl_drop(); close(f->fd); free(f->buf); free(f); bgl_restore(d); }
+        return 1;
+    }
     if (t != H_THREAD && t != H_NONE) handle_close(A(0));
     return 1;
 }
@@ -860,14 +904,51 @@ static uint32_t k_WriteConsoleA(CPU *c, const uint32_t *a) {
     fwrite(G + A(1), 1, A(2), stderr); if (A(3)) WR32(A(3), A(2)); return 1;
 }
 
-/* ------------------------------------------------------------- INI files */
-static int ini_lookup(const char *file, const char *sec, const char *key, char *out, size_t n) {
-    char hp[1024];
-    char gf[512]; snprintf(gf, sizeof gf, "%s", file);
+/* ------------------------------------------------------------- INI files
+ * The game reads dozens of keys per track (hrz*, strip...), and each read opened, read and
+ * closed the file: in the browser three trips to the storage thread, with the single-core
+ * lock held, so up to seconds per load screen in players' logs. An INI file is read once,
+ * without the lock, and kept (missing ones too) until anything writes a file (fs_gen). */
+typedef struct { char path[1024]; uint32_t gen; char *data; size_t len; int used; } IniFile;
+static IniFile ini_files[16]; static int ini_next;
+static pthread_mutex_t ini_mu = PTHREAD_MUTEX_INITIALIZER;
+static char *ini_text(const char *file) {   /* a copy of the kept text (free it); NULL: no such file */
+    char gf[512], hp[1024]; snprintf(gf, sizeof gf, "%s", file);
+    uint32_t g = __atomic_load_n(&fs_gen, __ATOMIC_ACQUIRE);
+    int d = bgl_drop();
     fs_map(gf, hp, sizeof hp);
-    FILE *f = fopen(hp, "r"); if (!f) return 0;
-    char line[1024]; int in = 0, found = 0;
-    while (fgets(line, sizeof line, f)) {
+    pthread_mutex_lock(&ini_mu);
+    IniFile *k = NULL;
+    for (int i = 0; i < 16; i++) if (ini_files[i].used && ini_files[i].gen == g && !strcmp(ini_files[i].path, hp)) { k = &ini_files[i]; break; }
+    if (!k) {
+        pthread_mutex_unlock(&ini_mu);
+        char *data = NULL; size_t len = 0;
+        FILE *f = fopen(hp, "rb");
+        if (f) {
+            size_t cap = 4096; data = malloc(cap);
+            for (size_t r; data && (r = fread(data + len, 1, cap - len, f)) > 0; ) {
+                len += r;
+                if (len == cap) { char *m = realloc(data, cap *= 2); if (!m) { free(data); data = NULL; len = 0; } else data = m; }
+            }
+            fclose(f);
+            if (!data) data = malloc(1), len = 0;   /* out of memory: as an empty file */
+        }
+        pthread_mutex_lock(&ini_mu);
+        k = &ini_files[ini_next]; ini_next = (ini_next + 1) % 16;
+        free(k->data);
+        snprintf(k->path, sizeof k->path, "%s", hp); k->gen = g; k->data = data; k->len = len; k->used = 1;
+    }
+    char *t = k->data ? malloc(k->len + 1) : NULL;   /* a copy: the entry can be replaced meanwhile */
+    if (t) { memcpy(t, k->data, k->len); t[k->len] = 0; }
+    pthread_mutex_unlock(&ini_mu);
+    bgl_restore(d);
+    return t;
+}
+static int ini_lookup(const char *file, const char *sec, const char *key, char *out, size_t n) {
+    char *text = ini_text(file); if (!text) return 0;
+    int in = 0, found = 0;
+    for (char *line = text, *nl; line; line = nl) {
+        nl = strchr(line, '\n'); if (nl) *nl++ = 0;
         char *s = line; while (isspace((unsigned char)*s)) s++;
         char *e = s + strlen(s); while (e > s && isspace((unsigned char)e[-1])) *--e = 0;
         if (*s == '[') { char *r = strchr(s, ']'); if (r) *r = 0; in = !strcasecmp(s + 1, sec); continue; }
@@ -877,7 +958,7 @@ static int ini_lookup(const char *file, const char *sec, const char *key, char *
         char *v = eq + 1; while (isspace((unsigned char)*v)) v++;
         if (!strcasecmp(k2, key)) { snprintf(out, n, "%s", v); found = 1; break; }
     }
-    fclose(f);
+    free(text);
     return found;
 }
 static uint32_t k_GetPrivateProfileStringA(CPU *c, const uint32_t *a) {
