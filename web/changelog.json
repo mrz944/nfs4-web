@@ -2,6 +2,11 @@
   "game": "NFS4 High Stakes",
   "about": "What changed on nfs4.xyz, day by day. Kinds: new, improved, fixed. Days run 05:00 to 05:00 Polish time. nfs3-webgl's tools/discord/changelog.mjs posts them to Discord.",
   "days": [
+    { "date": "2026-12-30", "items": [
+      ["new", "Controllers: the d-pad now calls the cop's help in Hot Pursuit: up for a roadblock, down for a wingman, left for the next cop, right to change your police car. X is still the siren and RS the spike strip. Reload the page to get it."],
+      ["fixed", "Fewer freezes: when the game closed a file, the browser could take up to several seconds, and the whole game stopped meanwhile, sometimes at a race's end. Now the game goes on, and track loads are quicker on slow phones. Reload the page to get it."],
+      ["fixed", "Older browsers that can't run the game now say so instead of stopping on a blank page."]
+    ] },
     { "date": "2026-12-28", "items": [
       ["new", "Joining the daily race takes one click: from 10 minutes before the start, the Join link on the Play page and the notification put everyone in the same room."],
       ["new", "If your browser shows only 30 frames per second, a line in the race now tells you, and what helps. It is usually a battery saver: Energy Saver in the browser, or Low Power Mode in the system. Reload the page to get it."],
