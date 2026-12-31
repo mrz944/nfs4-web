@@ -187,18 +187,43 @@ await test('Ready does not come along into another room on the same socket', asy
   void c;
 });
 
-await test("Quick Race skips a room whose player is in the game from the game's own menus", async (mk) => {
-  const [a, b, q] = [await mk('Anna'), await mk('Bert'), await mk('Quin')];
-  await a.welcome({ t: 'create', room: { name: 'busy', listed: true }, name: 'Anna', mods: false });
-  a.send({ t: 'state', state: 'game' });                         // Play, not the room's launch
+await test('Quick Race: a room whose player drives alone, after the rooms where nobody does, never one that races', async (mk) => {
+  const [a, b, c, q] = [await mk('Anna'), await mk('Bert'), await mk('Cara'), await mk('Quin')];
+  const quick = async () => { q.send({ t: 'leave' }); await sleep(100); return (await q.welcome({ t: 'quick', name: 'Quin', mods: false })).room; };
+  await a.welcome({ t: 'create', room: { name: 'solo', listed: true }, name: 'Anna', mods: false });
+  await c.welcome({ t: 'hello', room: a.room, name: 'Cara', mustExist: true, mods: false });
+  a.send({ t: 'state', state: 'game' });                         // Start Game, not the room's launch
   await b.welcome({ t: 'create', room: { name: 'open', listed: true }, name: 'Bert', mods: false });
   await sleep(100);
-  const w = await q.welcome({ t: 'quick', name: 'Quin', mods: false });
-  check(w.room === b.room, `Quick Race chose ${w.room === a.room ? 'the room with a game running' : 'a new room'}`);
-  b.close(); await sleep(100);
-  q.send({ t: 'leave' }); await sleep(100);
-  const w2 = await q.welcome({ t: 'quick', name: 'Quin', mods: false });
-  check(w2.room !== a.room, 'with no other room, Quick Race still chose the room with a game running');
+  check(await quick() === b.room, 'the fuller room, with a player driving alone, came before the one that waits');
+  b.close(); q.send({ t: 'leave' }); await sleep(100);
+  check(await quick() === a.room, 'a new room instead of the one whose player drives alone');
+  q.send({ t: 'leave' }); c.send({ t: 'state', state: 'game' }); await sleep(100);
+  check(await quick() !== a.room, 'a room with two in the game');
+});
+
+await test('the room list: racing for a race, driving alone for one player in the game on their own', async (mk) => {
+  const [w, a, b, c] = [await mk('Wendy'), await mk('Anna'), await mk('Bert'), await mk('Cara')];
+  const tags = async () => { await sleep(400); w.since(); w.send({ t: 'list' }); const r = (await w.wait((m) => m.t === 'rooms')).rooms.find((r) => r.code === a.room); return `${r.racing} ${r.alone}`; };
+  const state = (p, state) => p.send({ t: 'state', state });
+  await a.welcome({ t: 'create', room: { name: 'solo', listed: true }, name: 'Anna', mods: false });
+  check(await tags() === 'false false', 'a room that waits');
+  state(a, 'game');                                              // Start Game, not the room's launch
+  check(await tags() === 'false true', 'one player in the game alone');
+  await b.welcome({ t: 'hello', room: a.room, name: 'Bert', mustExist: true, mods: false });
+  await c.welcome({ t: 'hello', room: a.room, name: 'Cara', mustExist: true, mods: false });
+  check(await tags() === 'false true', 'two more came');
+  for (const p of [b, c]) { p.since(); p.send({ t: 'me', ready: true }); }
+  await phase(b, 'countdown');
+  check(true, 'the others can race without the one who drives');
+  state(b, 'game');
+  check(await tags() === 'true false', 'two in the game from its own menus');
+  state(a, 'lobby'); state(b, 'lobby');
+  for (const p of [b, c]) { p.send({ t: 'me', ready: false }); }
+  await sleep(100); for (const p of [b, c]) { p.since(); p.send({ t: 'me', ready: true }); }
+  a.send({ t: 'go' });
+  const l = (await phase(b, 'launch', 6000)).launch;
+  check(!l.seats.includes(a.id) && await tags() === 'true false', 'the room\'s launch');
 });
 
 await test("the room's Mods setting: Quick Race, Ready, and a change after Ready", async (mk) => {

@@ -71,7 +71,7 @@ export async function gameCars(gameDir) {
 
 // ---------------------------------------------------------------- the room
 // deps: net, $, el, flagged(name, cc), pingClass(ms), myName(), gameDir(), gameReady() (the files
-// are here), modsOn() (async), gameRunning(), aids() (the game options raced with), optionTags(aids, manual)
+// are here), modsOn() (async), gameRunning(), drivingAlone(), backToRoom() (from there), aids() (the game options raced with), optionTags(aids, manual)
 // (the lap boards' tags for them), log(...)
 export function setupRoom(d) {
   const { net, $, el } = d;
@@ -90,6 +90,8 @@ export function setupRoom(d) {
   const nameOf = (id) => (id === net.id ? d.myName() || 'You' : net.peers.get(id)?.name || '?');
   const ids = () => [net.id, ...net.peers.keys()];
   const readyIds = () => ids().filter((id) => memberOf(id).ready);
+  const driving = () => [...net.peers.keys()].filter((id) => net.peers.get(id).state === 'game');   // (while the room waits: on their own)
+  const listNames = (list) => list.map(nameOf).join(', ').replace(/, ([^,]*)$/, ' and $1');
 
   // ---- my car: the cars the class allows
   function allowed() {
@@ -176,7 +178,7 @@ export function setupRoom(d) {
     // during the start, what each player's game is doing (runtime/autopilot.c, the 'auto' state)
     const AUTO_ST = { 1: 'Starting the game…', 2: 'Race created', 3: 'Joined the race', 4: 'Ready in the game', 5: 'Racing', 9: 'Stuck: joining by hand' };
     const status = racing ? ['racing', m.auto === 7 ? 'Finished' : m.auto === 6 ? 'Out of the race' : l.phase === 'launch' || m.auto && m.auto < 5 ? AUTO_ST[m.auto] || 'Starting the game…' : 'Racing']
-      : m.ready ? ['ready', 'Ready'] : m.dl != null && m.dl < 100 ? ['dl', 'No game files yet'] : ['wait', 'Not ready'];
+      : p?.state === 'game' ? ['racing', 'Driving alone'] : m.ready ? ['ready', 'Ready'] : m.dl != null && m.dl < 100 ? ['dl', 'No game files yet'] : ['wait', 'Not ready'];
     const who = el('span', { className: 'who' }, d.flagged(me ? `${nameOf(id)} (you)` : nameOf(id), me ? net.cc : p?.cc));
     if (l?.owner === id) who.append(el('span', { className: 'tag', textContent: 'owner', title: 'Sets up the race' }));
     if (l?.pin === id) who.append(el('span', { className: 'tag race', textContent: 'host', title: 'The owner picked this player to host' }));
@@ -306,6 +308,7 @@ export function setupRoom(d) {
     if (l.phase === 'countdown') text = l.held ? `Countdown stopped by ${nameOf(l.owner)} · ${r} of ${n} ready` : `Race in ${Math.ceil(net.countdownLeft / 1000)} s · ${r} of ${n} ready`;
     else if (l.phase === 'launch') text = `Starting: ${nameOf(l.launch.host)} hosts`;
     else if (l.phase === 'racing') text = `Racing (${l.launch.seats.length} players)${seat ? '' : ': you are in the next race'}`;
+    else if (n > 1 && n - driving().length < 2) text = `Waiting for ${listNames(driving())}, driving alone`;
     else text = n < 2 ? 'Waiting for players' : `${r} of ${n} ready · the race starts when 2 are ready`;
     $('cd-text').textContent = text;
     $('cd-text').className = l.phase === 'countdown' && !l.held ? 'live' : '';
@@ -424,12 +427,34 @@ export function setupRoom(d) {
   // the chat over the game is there as soon as the game runs online, not only once a line comes in
   net.addEventListener('status', () => { if (!ov && net.id && d.gameRunning()) overlayBox(); });
 
+  // ---- this player drives alone and somebody is waiting in the room: said over the game, with a
+  // way there. Keep driving puts it away until another player comes, or one of them is Ready
+  const answered = new Set();
+  const waitingFor = () => (net.id && d.drivingAlone() && ['waiting', 'countdown'].includes(L()?.phase) ? [...net.peers.keys()].filter((id) => net.peers.get(id).state !== 'game') : []);
+  const word = (id) => `${id}${memberOf(id).ready ? ' ready' : ''}`;
+  function drawCome() {
+    const here = waitingFor(), show = here.some((id) => !answered.has(word(id)));
+    if (!ov && !show) return;
+    const box = overlayBox().querySelector('#ov-come'), rd = here.filter((id) => memberOf(id).ready), who = rd.length ? rd : here;
+    box.hidden = !show;
+    if (show) box.querySelector('b').textContent = `${listNames(who)} ${who.length > 1 ? 'are' : 'is'} ${rd.length ? 'ready to race' : 'in your room'}`;
+  }
+  net.addEventListener('status', drawCome);
+  net.addEventListener('lobby', drawCome);
+  window.addEventListener('keydown', (e) => {                        // (the mouse may be locked to the game)
+    if (e.code !== 'F9' || e.repeat || !ov || ov.querySelector('#ov-come').hidden || !waitingFor().length) return;
+    e.preventDefault(); e.stopImmediatePropagation(); d.backToRoom();
+  }, true);
+
   // ---- the chat over the running game: new lines for 8 s; ` or the button opens the input
   let ov = null;
   function overlayBox() {
     if (ov) return ov;
     ov = el('div', { id: 'chat-ov' },
       el('div', { id: 'net-slow', hidden: true }),
+      el('div', { id: 'ov-come', hidden: true }, el('b'), el('span', { textContent: 'Going to the room ends your race here.' }),
+        el('div', {}, el('button', { type: 'button', className: 'go', textContent: matchMedia('(any-pointer: fine)').matches ? 'Go to the room (F9)' : 'Go to the room', onclick: () => d.backToRoom() }),
+          el('button', { type: 'button', textContent: 'Keep driving', onclick: () => { for (const id of waitingFor()) answered.add(word(id)); drawCome(); } }))),
       el('div', { id: 'chat-ov-lines' }),
       el('form', { id: 'chat-ov-form', hidden: true }, el('input', { id: 'chat-ov-in', maxLength: 200, placeholder: 'Chat (Enter sends, Esc closes)', autocomplete: 'off' })),
       el('button', { id: 'chat-ov-btn', type: 'button', title: 'Chat (` key)', textContent: '💬' }, el('span', { id: 'chat-ov-n' })));

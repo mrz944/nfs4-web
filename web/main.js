@@ -1806,7 +1806,8 @@ function setupOnline() {
       const title = el('div', { className: 'rname', textContent: r.name });
       title.append(el('span', { className: 'tag cnt', textContent: `${r.players.length}/${r.max}` }));
       if (r.locked) title.append(el('span', { className: 'tag', textContent: 'password', title: 'Needs a password' }));
-      if (r.racing) title.append(el('span', { className: 'tag race', textContent: 'racing', title: 'Someone in this room is in the game' }));
+      if (r.racing) title.append(el('span', { className: 'tag race', textContent: 'racing', title: 'A race is on in this room' }));
+      if (r.alone) title.append(el('span', { className: 'tag', textContent: 'driving alone', title: 'A player here drives alone until somebody joins' }));
       const who = el('div', { className: 'sub' }, ...r.players.flatMap((p, i) => [...(i ? [', '] : []), flagged(p.name, p.cc)]));
       const join = el('button', { className: 'small', textContent: full ? 'Full' : 'Join', disabled: full || !!net.id });
       join.onclick = () => joinRoom(r.code, r.locked ? null : '', r.name);
@@ -1848,6 +1849,15 @@ function setupOnline() {
     // the game options a game takes when it starts: the running game's, else the page's
     aids: () => gameAids || { instant: !!settings.instant, gears: !!settings.gears, tuning: !!settings.tuning },
     gameRunning: () => gameStarted && !parked,
+    // in the game on their own while the room waits: opened with Start Game, not by the room's race
+    drivingAlone: () => gameStarted && !gameDead && !parked && !autoPlan,
+    // back to the room from there: that game can't be taken out of its race, so the page loads
+    // again and joins the room by its address, and the room's race starts the game anew
+    backToRoom: () => {
+      if (gameDead) return;
+      try { sessionStorage.setItem('nfs4.notice', 'Back in the room: press Ready to race.'); } catch {}
+      log('online: back to the room from driving alone'); flushLog(true); backToPage();
+    },
   });
   settingsChanged = () => { if (!gameStarted) room.aidsChanged(); };   // a game has the options it started with
   // the countdown ran out and this player is in the race: start the game (the game's own menus
