@@ -133,6 +133,9 @@ export const roomRace = (room) => ({
   phase: room.phase, ready: others(room).filter((c) => c.ready).length, type: room.race.type,
   track: room.race.track, laps: room.race.laps, dir: room.race.dir, mirror: room.race.mirror, night: room.race.night, weather: room.race.weather, cls: room.race.cls,
 });
+// the same in words, for the other games' pages, which don't know this game's tracks (others.mjs)
+export const raceText = (g) => ({ track: TRACKS[g.track], laps: g.laps, pursuit: g.type === 'pursuit',
+  more: [g.dir === 'back' && 'Backward', g.mirror && 'Mirrored', g.night && 'Night', g.weather && 'Weather', g.cls && g.cls !== 'any' && `Class ${g.cls}`].filter(Boolean) });
 
 // The countdown: it runs while 2 or more are ready. 20 s; +5 s for each new Ready (60 s at most
 // from its start); 5 s once everyone in the room is ready. The owner can stop it (hold) or start

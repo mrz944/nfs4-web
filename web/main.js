@@ -1831,6 +1831,7 @@ function setupOnline() {
     const inRoom = !!net.id;
     const playing = gameStarted && !parked;
     $('lobby').hidden = inRoom || playing; $('inroom').hidden = !inRoom || playing;
+    $('more-rooms').hidden = inRoom || playing;
     if (!inRoom) return;
     $('room-title').textContent = net.info?.name || net.room;
     if (net.info?.locked) $('room-title').append(el('span', { className: 'tag', textContent: 'password' }));
@@ -2290,11 +2291,34 @@ function drawOthers(others) {
     b.setAttribute('aria-label', b.title);
   }
 }
+// Play Online, More Races: the open rooms on the other games' sites (web/others.mjs). Join opens
+// that site at the room.
+const GAME_NAMES = { 'nfs2se.xyz': ['NFS2 SE', 'Need for Speed II: Special Edition'], 'nfs3.xyz': ['NFS3', 'Need for Speed III: Hot Pursuit'], 'nfs4.xyz': ['NFS4', 'Need for Speed: High Stakes'], 'nfs5.xyz': ['NFS5', 'Need for Speed: Porsche Unleashed'] };
+function drawMoreRaces(others) {
+  const rooms = Object.entries(others || {}).flatMap(([site, o]) => (o.rooms || []).map((r) => ({ ...r, site })))
+    .sort((a, b) => (a.racing - b.racing) || (b.players.length - a.players.length));
+  $('xrooms-empty').hidden = rooms.length > 0; $('xrooms').hidden = $('xrooms-note').hidden = !rooms.length;
+  $('xrooms').tBodies[0].replaceChildren(...rooms.map((r) => {
+    const [game, long] = GAME_NAMES[r.site] || [r.site, r.site], full = r.players.length >= r.max, g = r.race;
+    const title = el('div', { className: 'rname', textContent: r.name });
+    title.append(el('span', { className: 'tag cnt', textContent: `${r.players.length}/${r.max}` }));
+    if (r.locked) title.append(el('span', { className: 'tag', textContent: 'password', title: 'Needs a password' }));
+    if (r.racing) title.append(el('span', { className: 'tag race', textContent: 'racing', title: 'Someone in this room is in the game' }));
+    const race = el('td', { className: 'race' });
+    if (g) race.append(...(g.pursuit ? [el('span', { className: 'tag race', textContent: 'Hot Pursuit' }), ' '] : []), el('b', { textContent: g.track }), g.laps ? ` · ${g.laps} laps` : '', el('br'), g.more.join(' · '));
+    if (!r.racing && r.ready) race.append(el('div', { className: 'ready', textContent: `■ ${r.ready} ready${r.soon ? ', starting soon' : ''}` }));
+    const join = el('button', { className: 'small', textContent: full ? 'Full' : 'Join', disabled: full, title: full ? '' : `Opens ${r.site} in a new tab` });
+    join.onclick = () => window.open(`https://${r.site}/#room=${r.code}`, '_blank', 'noopener');
+    return el('tr', {}, el('td', { className: 'game-of', textContent: game, title: long }),
+      el('td', {}, title, el('div', { className: 'sub' }, ...r.players.flatMap((p, i) => [...(i ? [', '] : []), flagged(p.name, p.cc)]))),
+      race, el('td', { textContent: `${r.players.length}/${r.max}` }), el('td', {}, join));
+  }));
+}
 function setupActivity() {
   let topWin = '7d', last = null;
   function draw(d) {
     last = d;
-    drawOthers(d.others);
+    drawOthers(d.others); drawMoreRaces(d.others);
     $('live-line').textContent = d.racing + d.lobby === 0 ? 'Nobody online right now: Quick Race opens a room and waits for others.'
       : `${d.racing} racing now · ${d.lobby} waiting in a room`;
     $('live-line').classList.toggle('on', d.racing + d.lobby > 0);

@@ -24,9 +24,10 @@ import { clientIp, countTurnedAway, notOurPage, handleUpgrade, misses, listenRaw
 import { createPush, dailyRace } from './push.mjs';
 import { createAlerts } from './discord.mjs';
 import { createAnalytics } from './analytics.mjs';
-import { createOthers } from './others.mjs';
+import { createOthers, shareRooms } from './others.mjs';
 import { createPlayers, foldName } from './players.mjs';
 import { playersSection } from './player-stats.mjs';
+import { raceText } from './lobby.mjs';
 import { createLaps } from './laps.mjs';
 import { createReplays } from './replays.mjs';
 
@@ -261,7 +262,7 @@ async function live(res, brief) {
   let build = '';
   try { build = JSON.parse(readFileSync(join(root, 'dist', 'build-info.json'), 'utf8')).built || ''; } catch {}
   res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Cross-Origin-Resource-Policy': 'same-origin' });
-  if (brief) { const { racing, lobby, site } = liveSummary(); res.end(JSON.stringify({ racing, lobby, site })); return; }   // for the other games' sites
+  if (brief) { const { racing, lobby, site } = liveSummary(); res.end(JSON.stringify({ racing, lobby, site, rooms: shareRooms(listedRooms(), raceText) })); return; }   // for the other games' sites
   res.end(JSON.stringify({ ...liveSummary(), others: around, top: topPlayers(), daily: daily ? { next: daily.next(), starts: daily.starts(), time: daily.time } : null, build }));
 }
 
