@@ -6,7 +6,8 @@
       ["new", "Play Online: a More Races panel below the rooms shows the open rooms in the other games too. Join opens that game right at the room."],
       ["new", "More races: the buttons to the other games now show who is there right now. Green: players in online rooms. Yellow: nobody is in a room, so everybody on that site."],
       ["improved", "Quick Race also joins a room whose player is driving alone, instead of opening another one."],
-      ["fixed", "Online rooms: a player who drives alone while waiting no longer makes the room look like it is racing. When somebody joins, their game says so, with a button back to the room."]
+      ["fixed", "Online rooms: a player who drives alone while waiting no longer makes the room look like it is racing. When somebody joins, their game says so, with a button back to the room."],
+      ["fixed", "Online rooms: the race no longer starts without the room's owner when the other players are ready first. It waits for them, unless they do nothing in the room for 2 minutes."]
     ] },
     { "date": "2026-12-30", "items": [
       ["new", "Controllers: the d-pad now calls the cop's help in Hot Pursuit: up for a roadblock, down for a wingman, left for the next cop, right to change your police car. X is still the siren and RS the spike strip. Reload the page to get it."],
