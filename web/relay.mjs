@@ -35,7 +35,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer as createTcpServer } from 'node:net';
 import { appendFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { addChat, autoWord, changeMe, changeRace, chatLine, gameState, go, hold, lobbyInit, lobbyState, memberBack, memberLeft, memberView, modsOk, raceChanged, raceResults, recount, roomRace, say, sendPhase, stopTimers } from './lobby.mjs';
+import { addChat, autoWord, changeMe, changeRace, chatLine, gameState, go, hold, lobbyInit, lobbyState, memberBack, memberLeft, memberView, modsOk, ownerHere, raceChanged, raceResults, recount, roomRace, say, sendPhase, stopTimers } from './lobby.mjs';
 
 const rooms = new Map();         // code -> Room
 const watchers = new Set();      // clients looking at the room browser
@@ -361,7 +361,7 @@ class Client {
       const changed = changeRace(room.race, m.race);
       if (!changed.length) return;
       for (const c of room.members.values()) c.json({ t: 'race', race: room.race });
-      raceChanged(room, this.name, changed);
+      raceChanged(room, this.name, changed); ownerHere(room, this);
       roomsChanged();
     } else if (m.t === 'me' && this.id) {
       const was = !!this.ready, out = changeMe(this, m);
@@ -372,6 +372,7 @@ class Client {
       }
       for (const c of this.room.members.values()) c.json({ t: 'me', id: this.id, ...memberView(this) });
       if (!!this.ready !== was) { say(this.room, `${this.name} is ${this.ready ? 'ready' : 'not ready'}.`); recount(this.room, this.ready); roomsChanged(); }
+      else if ('car' in out || 'trans' in out || 'color' in out) ownerHere(this.room, this);
       if ('mods' in out && this.room.phase === 'launch') gameState(this.room);   // a player in the launch with the other Mods now: it's off
     } else if (m.t === 'name' && this.id) {
       // a new name while in the room: a player with a key gets the name its key has now (set over
@@ -402,7 +403,7 @@ class Client {
       raceResults(this.room, this, m);
     } else if (m.t === 'chat' && this.id) {
       const line = chatLine(this, m.text);
-      if (line) addChat(this.room, line);
+      if (line) { addChat(this.room, line); ownerHere(this.room, this); }
     } else if ((m.t === 'go' || m.t === 'hold') && this.id && this.room.ownerId === this.id) {
       (m.t === 'go' ? go : hold)(this.room, this.name);
     } else if (m.t === 'pin' && this.id && this.room.ownerId === this.id) {

@@ -154,7 +154,7 @@ export function setupRoom(d) {
     more.ontoggle = () => { assistsOpen = more.open; };
     box.append(main, more);
     const owner = l.owner === net.id ? 'You set up the race.' : `${nameOf(l.owner)} sets up the race.`;
-    $('race-note').textContent = `${owner} The race starts by itself when the countdown ends, with these settings and each player's own car.`;
+    $('race-note').textContent = `${owner} The race starts by itself when the countdown ends${l.owner === net.id ? ' (not without you, unless you are away)' : ''}, with these settings and each player's own car.`;
   }
   function drawCar() {
     const sel = $('my-car');
@@ -304,8 +304,10 @@ export function setupRoom(d) {
     const l = L(); if (!l) return;
     const n = ids().length, r = readyIds().length, me = memberOf(net.id);
     const seat = l.launch?.seats?.includes(net.id);
+    const left = Math.ceil(net.countdownLeft / 1000);
     let text;
-    if (l.phase === 'countdown') text = l.held ? `Countdown stopped by ${nameOf(l.owner)} · ${r} of ${n} ready` : `Race in ${Math.ceil(net.countdownLeft / 1000)} s · ${r} of ${n} ready`;
+    if (l.phase === 'countdown') text = l.held ? `Countdown stopped by ${nameOf(l.owner)} · ${r} of ${n} ready`
+      : l.wait ? (net.isOwner ? `${r} of ${n} ready · they wait for you` : `${r} of ${n} ready · waiting for ${nameOf(l.owner)}${left > 30 ? '' : `, ${left} s more`}`) : `Race in ${Math.ceil(net.countdownLeft / 1000)} s · ${r} of ${n} ready`;
     else if (l.phase === 'launch') text = `Starting: ${nameOf(l.launch.host)} hosts`;
     else if (l.phase === 'racing') text = `Racing (${l.launch.seats.length} players)${seat ? '' : ': you are in the next race'}`;
     else if (n > 1 && n - driving().length < 2) text = `Waiting for ${listNames(driving())}, driving alone`;
@@ -321,7 +323,7 @@ export function setupRoom(d) {
     btn.classList.toggle('on', !!me.ready);
     btn.title = modsWrong ? `This room races with Mods ${l.mods ? 'on' : 'off'}. Turn them ${l.mods ? 'on' : 'off'} in Options to race here.` : me.ready ? 'Click to be not ready' : '';
     $('owner-ctl').hidden = !net.isOwner || !(l.phase === 'waiting' || l.phase === 'countdown');
-    $('go-now').disabled = r < 2;
+    $('go-now').disabled = r < 2; $('go-now').textContent = l.phase === 'countdown' && l.wait ? 'Start without me' : 'Start now';
     $('hold-cd').disabled = l.phase !== 'countdown';
     $('hold-cd').textContent = l.held ? 'Resume' : 'Wait';
     const h = hostGuess();

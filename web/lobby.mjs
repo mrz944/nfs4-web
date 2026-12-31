@@ -121,6 +121,7 @@ export function addChat(room, line) {
 const phaseMsg = (room) => ({
   t: 'phase', phase: room.phase, held: !!room.held, pin: room.pin, owner: room.ownerId,
   left: room.phase === 'countdown' ? Math.max(0, room.held || room.ends - Date.now()) : 0,
+  wait: room.phase === 'countdown' && !!room.forOwner && !room.going,                  // for the owner to be ready
   launch: room.launch && { id: room.launch.id, host: room.launch.host, seats: room.launch.seats, race: room.launch.race },
 });
 export const sendPhase = (room) => toRoom(room, phaseMsg(room));
@@ -139,10 +140,13 @@ export const raceText = (g) => ({ track: TRACKS[g.track], laps: g.laps, pursuit:
 
 // The countdown: it runs while 2 or more are ready. 20 s; +5 s for each new Ready (60 s at most
 // from its start); 5 s once everyone in the room is ready. The owner can stop it (hold) or start
-// at once (go: 3 s).
+// at once (go: 3 s). It isn't for a race without the room's owner: while they aren't ready it runs
+// LOBBY.ownerMs instead (forOwner), from the start again with whatever they do in the room, so it
+// only runs out on an owner who is away.
 // Mods change the cars, so everyone in a race needs the room's setting
 export const modsOk = (room, c) => room.mods == null || !!c.mods === room.mods;
 const ready = (room) => others(room).filter((c) => c.ready && c.state !== 'game' && modsOk(room, c));
+const ownerIn = (room, r) => !room.members.has(room.ownerId) || r.some((c) => c.id === room.ownerId);
 export function recount(room, added = false) {
   if (room.phase === 'launch' || room.phase === 'racing') return;
   const now = Date.now(), r = ready(room);
@@ -150,13 +154,24 @@ export function recount(room, added = false) {
     if (room.phase === 'countdown') { clearTimeout(room.timer); room.phase = 'waiting'; room.held = 0; say(room, 'Countdown stopped: fewer than 2 players ready.'); sendPhase(room); }
     return;
   }
-  const first = room.phase === 'waiting';
-  if (first) { room.phase = 'countdown'; room.started = now; room.ends = now + 20e3; room.held = 0; }
-  else if (added && !room.held) room.ends = Math.min(room.started + 60e3, room.ends + 5e3);
-  if (r.length === room.members.size && !room.held) room.ends = Math.min(room.ends, now + 5e3);
-  if (first) say(room, `${r.length} players ready: the race starts in ${Math.round((room.ends - now) / 1000)} seconds.`);
+  const first = room.phase === 'waiting', wait = !ownerIn(room, r);
+  if (first) { room.phase = 'countdown'; room.held = 0; room.going = false; }
+  if (!room.going) {                                          // (going: the owner pressed Start now)
+    const anew = first || wait !== room.forOwner;
+    if (anew) { const ms = wait ? LOBBY.ownerMs : 20e3; room.forOwner = wait; room.started = now; room.ends = now + ms; if (room.held) room.held = ms; }
+    else if (added && !room.held && !wait) room.ends = Math.min(room.started + 60e3, room.ends + 5e3);
+    if (r.length === room.members.size && !room.held) room.ends = Math.min(room.ends, now + 5e3);
+    if (anew && !room.held) say(room, wait ? `${r.length} players ready: the race waits for ${ownerName(room)}, who runs the room.` : `${r.length} players ready: the race starts in ${Math.round((room.ends - now) / 1000)} seconds.`);
+  }
   schedule(room);
   sendPhase(room);
+}
+const ownerName = (room) => room.members.get(room.ownerId)?.name || 'the owner';
+// the owner did something in the room (relay.mjs: the race, their car, the chat): not away
+export function ownerHere(room, c) {
+  if (c.id !== room.ownerId || room.phase !== 'countdown' || !room.forOwner || room.held || room.going) return;
+  room.ends = Date.now() + LOBBY.ownerMs;
+  schedule(room); sendPhase(room);
 }
 function schedule(room) {
   clearTimeout(room.timer);
@@ -167,14 +182,14 @@ function schedule(room) {
 export function hold(room, by) {
   if (room.phase !== 'countdown') return;
   if (room.held) { room.ends = Date.now() + room.held; room.held = 0; say(room, `${by} let the countdown run again.`); }
-  else { room.held = Math.max(1000, room.ends - Date.now()); say(room, `${by} stopped the countdown.`); }
+  else { room.held = Math.max(1000, room.ends - Date.now()); room.going = false; say(room, `${by} stopped the countdown.`); }
   schedule(room); sendPhase(room);
 }
 export function go(room, by) {
   if (ready(room).length < 2) return;
   if (room.phase === 'waiting') recount(room);
   if (room.phase !== 'countdown') return;
-  room.held = 0; room.ends = Math.min(room.ends, Date.now() + 3e3);
+  room.held = 0; room.going = true; room.ends = Math.min(room.ends, Date.now() + 3e3);
   say(room, `${by} started the race.`);
   schedule(room); sendPhase(room);
 }
@@ -202,8 +217,9 @@ export function pickHost(room, seats) {
 }
 // launchMs: a launch without a race this long is off; lateMs: how long after the race began a seat
 // that never said its race was loaded may still be on its way into it (tools/lobbytest.mjs shortens both)
+// ownerMs: how long others who are ready wait for the room's owner to do something
 // backMs: how long a room keeps its owner's place (owner, picked host) for that player to come back
-export const LOBBY = { launchMs: 120e3, lateMs: 60e3, backMs: 90e3 };
+export const LOBBY = { launchMs: 120e3, lateMs: 60e3, backMs: 90e3, ownerMs: 120e3 };
 let launches = 0;
 function launch(room) {
   const seats = ready(room).map((c) => c.id);
@@ -211,7 +227,8 @@ function launch(room) {
   const host = pickHost(room, seats);
   room.launch = { id: `${Date.now().toString(36)}${(++launches).toString(36)}`, host, seats, race: { ...room.race }, at: Date.now() };
   room.raced = new Set();                                     // the seats whose game said its race was loaded
-  room.phase = 'launch';
+  if (room.forOwner && !room.going) say(room, `${ownerName(room)} seems to be away: the race starts without them.`);
+  room.phase = 'launch'; room.forOwner = false; room.going = false;
   // the autopilot's word from the race before doesn't count for this one (racing, ready)
   for (const id of seats) { const c = room.members.get(id); if (c?.auto) { c.auto = 0; toRoom(room, { t: 'me', id, ...memberView(c) }); } }
   const name = room.members.get(host)?.name || 'someone';
@@ -316,7 +333,7 @@ export function memberBack(room, c) {
   if (Date.now() > a.until) return;
   if (a.owner && room.ownerId !== c.id) { room.ownerId = c.id; room.owner = c.name; say(room, `${c.name} runs the room again.`); }
   if (a.pin && !room.pin) room.pin = c.id;
-  sendPhase(room);
+  if (room.phase === 'countdown') recount(room); else sendPhase(room);      // (it waits for the owner again)
 }
 export function stopTimers(room) { clearTimeout(room.timer); clearTimeout(room.setTimer); }
 // the owner's changes to the race, as one chat line once they stop for a moment

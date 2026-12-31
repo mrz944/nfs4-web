@@ -226,6 +226,47 @@ await test('the room list: racing for a race, driving alone for one player in th
   check(!l.seats.includes(a.id) && await tags() === 'true false', 'the room\'s launch');
 });
 
+await test('others ready, the owner not: the race waits for the owner', async (mk) => {
+  const [a, b, c] = [await mk('Olga'), await mk('Bert'), await mk('Cara')], left = async (p) => (await phase(p, 'countdown')).left;
+  await a.welcome({ t: 'create', room: { name: 'owner' }, name: 'Olga', mods: false });
+  for (const p of [b, c]) await p.welcome({ t: 'hello', room: a.room, name: p.name, mustExist: true, mods: false });
+  const all = (o) => { for (const p of [a, b, c]) { p.since(); if (p !== a) p.send({ t: 'me', ...o }); } };
+  LOBBY.ownerMs = 60e3; all({ ready: true });
+  const ph = await phase(b, 'countdown');
+  check(ph.wait === true && ph.left > 55e3, `it waits for the owner (wait ${ph.wait}, ${ph.left} ms)`);
+  await chatHas(b, 'the race waits for Olga');
+  b.since(); a.send({ t: 'me', ready: true });
+  const p2 = await phase(b, 'countdown'); check(p2.wait === false && p2.left <= 5e3, 'the owner ready too: everyone is, 5 seconds');
+  b.since(); a.send({ t: 'me', ready: false });
+  const p3 = await phase(b, 'countdown'); check(p3.wait === true && p3.left > 55e3, 'the owner not ready after all: it waits again');
+  // the owner says: without me
+  b.since(); a.send({ t: 'go' }); const l = (await phase(b, 'launch', 6000)).launch;
+  check(l.seats.length === 2 && !l.seats.includes(a.id), 'Start without me');
+  check(!b.got.some((m) => m.t === 'chat' && /away/.test(m.line?.text)), 'nobody was away');
+});
+await test('two ready of four, the owner one of them: 20 seconds, as ever; the owner away: without them', async (mk) => {
+  const [a, b, c, d] = [await mk('Olga'), await mk('Bert'), await mk('Cara'), await mk('Dina')];
+  await a.welcome({ t: 'create', room: { name: 'owner2' }, name: 'Olga', mods: false });
+  for (const p of [b, c, d]) await p.welcome({ t: 'hello', room: a.room, name: p.name, mustExist: true, mods: false });
+  b.since(); a.send({ t: 'me', ready: true }); b.send({ t: 'me', ready: true });
+  const ph = await phase(b, 'countdown'); check(!ph.wait && ph.left > 15e3 && ph.left <= 20e3, `20 seconds (${ph.left})`);
+  a.send({ t: 'me', ready: false }); b.send({ t: 'me', ready: false }); await phase(b, 'waiting');
+  // the owner chats now and then: here, so the race keeps waiting; then nothing more
+  LOBBY.ownerMs = 1500; b.since(); for (const p of [b, c]) p.send({ t: 'me', ready: true });
+  await phase(b, 'countdown'); await sleep(1100); a.send({ t: 'chat', text: 'one moment' }); await sleep(1000);
+  check(!b.got.some((m) => m.t === 'phase' && m.phase === 'launch'), 'a word from the owner: it waits on');
+  const l = (await phase(b, 'launch', 3000)).launch; check(l.seats.length === 2 && !l.seats.includes(a.id), 'the owner away: the others race');
+  check(b.got.some((m) => m.t === 'chat' && /Olga seems to be away/.test(m.line?.text)), 'and it says so');
+  LOBBY.ownerMs = 120e3;
+});
+await test('the owner leaves while the others wait: the next one runs the room', async (mk) => {
+  const [a, b, c] = [await mk('Olga'), await mk('Bert'), await mk('Cara')];
+  await a.welcome({ t: 'create', room: { name: 'owner3' }, name: 'Olga', mods: false });
+  for (const p of [b, c]) await p.welcome({ t: 'hello', room: a.room, name: p.name, mustExist: true, mods: false });
+  for (const p of [b, c]) p.send({ t: 'me', ready: true });
+  await b.wait((m) => m.t === 'phase' && m.wait); b.since(); a.send({ t: 'leave' });
+  const ph = await b.wait((m) => m.t === 'phase' && m.phase === 'countdown' && !m.wait, 3000); check(ph.owner === b.id && ph.left <= 5e3, `everybody left is ready: 5 seconds (${ph.left})`);
+});
 await test("the room's Mods setting: Quick Race, Ready, and a change after Ready", async (mk) => {
   const [a, b, q] = [await mk('Anna'), await mk('Bert'), await mk('Quin')];
   await a.welcome({ t: 'create', room: { name: 'plain', listed: true }, name: 'Anna', mods: false });
