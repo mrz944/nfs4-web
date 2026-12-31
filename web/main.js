@@ -2274,10 +2274,27 @@ function reloadForUpdate() {
   if (!updateArmed) { updateArmed = true; document.addEventListener('visibilitychange', go); }
   go();
 }
+// The links to the other games: who is on each site right now (web/others.mjs). Players in online
+// rooms come first, in green; with none there, everybody on the site, in yellow. No badge while
+// a site's count isn't known.
+function drawOthers(others) {
+  const players = (n) => `${n} ${n === 1 ? 'player' : 'players'}`;
+  for (const a of document.querySelectorAll('.more a')) {
+    const o = others?.[a.host];
+    let b = a.querySelector('em');
+    if (!o) { b?.remove(); continue; }
+    if (!b) { a.append(b = el('em')); b.setAttribute('role', 'img'); }
+    b.textContent = o.online ? `${o.online} online` : players(o.site);
+    b.classList.toggle('on', o.online > 0); b.classList.toggle('none', !o.site);
+    b.title = o.online ? `${players(o.online)} in online rooms, ${o.site} on ${a.host} right now` : `${players(o.site)} on ${a.host} right now, nobody in an online room`;
+    b.setAttribute('aria-label', b.title);
+  }
+}
 function setupActivity() {
   let topWin = '7d', last = null;
   function draw(d) {
     last = d;
+    drawOthers(d.others);
     $('live-line').textContent = d.racing + d.lobby === 0 ? 'Nobody online right now: Quick Race opens a room and waits for others.'
       : `${d.racing} racing now · ${d.lobby} waiting in a room`;
     $('live-line').classList.toggle('on', d.racing + d.lobby > 0);

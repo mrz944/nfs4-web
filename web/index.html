@@ -196,9 +196,14 @@ if (location.protocol === 'http:' && /(^|\.)nfs4\.xyz$/.test(location.hostname))
   /* the sister sites under the menu: one card each, like the menu's buttons */
   .more { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
   .more b { display: block; padding-left: 2px; font: 700 16px/1.2 var(--px); color: var(--gold); text-transform: uppercase; text-shadow: 2px 2px 0 #00062a; }
-  .more a { display: block; padding: 8px 12px; clip-path: var(--notch); font-size: 11px; line-height: 1.35; color: #c8d4ff; text-decoration: none;
+  .more a { position: relative; display: block; padding: 8px 12px; clip-path: var(--notch); font-size: 11px; line-height: 1.35; color: #c8d4ff; text-decoration: none;
     background: linear-gradient(180deg, #0a1a6a, #040e48); box-shadow: inset 2px 0 0 #1e3494, inset 0 -2px 0 var(--lo); transition: box-shadow .15s, transform .15s ease-out, color .15s; }
   .more a span { display: block; font: 400 var(--btn); color: #fff; }
+  /* who is on that site right now (main.js drawOthers): online players in green, else everybody in yellow */
+  .more a em { position: absolute; right: 10px; top: 8px; display: flex; align-items: center; gap: 5px; font: 400 var(--btn); letter-spacing: 1px; color: #ffd800; }
+  .more a em::before { content: ""; width: 8px; height: 8px; background: currentColor; box-shadow: 0 0 6px rgba(255, 216, 0, .5); }
+  .more a em.on { color: var(--ok); } .more a em.on::before { box-shadow: 0 0 6px rgba(70, 240, 160, .7); }
+  .more a em.none { color: var(--muted); } .more a em.none::before { box-shadow: none; }
   .more a:hover, .more a:focus-visible { color: #fff; transform: translateX(4px); box-shadow: inset 6px 0 0 var(--gold), inset 0 -2px 0 var(--lo); outline: none; }
   .more a:hover span, .more a:focus-visible span { color: var(--gold); }
   .maker a { color: #fff; text-decoration: none; } .maker a:hover { color: var(--gold); text-decoration: underline; }

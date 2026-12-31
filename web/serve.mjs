@@ -24,6 +24,7 @@ import { clientIp, countTurnedAway, notOurPage, handleUpgrade, misses, listenRaw
 import { createPush, dailyRace } from './push.mjs';
 import { createAlerts } from './discord.mjs';
 import { createAnalytics } from './analytics.mjs';
+import { createOthers } from './others.mjs';
 import { createPlayers, foldName } from './players.mjs';
 import { playersSection } from './player-stats.mjs';
 import { createLaps } from './laps.mjs';
@@ -254,11 +255,14 @@ function topPlayers() {
   topCache = { t: Date.now(), v };
   return v;
 }
-function live(res) {
+const others = createOthers('nfs4.xyz');
+async function live(res, brief) {
+  const around = brief ? null : await others();
   let build = '';
   try { build = JSON.parse(readFileSync(join(root, 'dist', 'build-info.json'), 'utf8')).built || ''; } catch {}
   res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Cross-Origin-Resource-Policy': 'same-origin' });
-  res.end(JSON.stringify({ ...liveSummary(), top: topPlayers(), daily: daily ? { next: daily.next(), starts: daily.starts(), time: daily.time } : null, build }));
+  if (brief) { const { racing, lobby, site } = liveSummary(); res.end(JSON.stringify({ racing, lobby, site })); return; }   // for the other games' sites
+  res.end(JSON.stringify({ ...liveSummary(), others: around, top: topPlayers(), daily: daily ? { next: daily.next(), starts: daily.starts(), time: daily.time } : null, build }));
 }
 
 // ICE servers for the page's WebRTC links (/__ice). A third of the direct links never come up
@@ -332,7 +336,7 @@ const server = createServer((req, res) => {
   if (req.method === 'POST' && url.pathname === '/__replay') { replays.handlePost(req, res, url); return; }
   if (url.pathname.startsWith('/__replay/')) { replays.handleGet(req, res, url); return; }
   if (req.method === 'POST' && url.pathname === '/__log') { clientLog(req, res); return; }
-  if (url.pathname === '/__live') { live(res); return; }
+  if (url.pathname === '/__live') { live(res, url.searchParams.has('brief')); return; }
   if (url.pathname === '/__ice') { ice(req, res); return; }
   if (url.pathname.startsWith('/__push/')) {
     if (req.method === 'POST' && notOurPage(req)) { res.writeHead(403).end(); req.resume(); return; }
