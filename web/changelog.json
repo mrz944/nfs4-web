@@ -3,6 +3,7 @@
   "about": "What changed on nfs4.xyz, day by day. Kinds: new, improved, fixed. Days run 05:00 to 05:00 Polish time. nfs3-webgl's tools/discord/changelog.mjs posts them to Discord.",
   "days": [
     { "date": "2026-12-31", "items": [
+      ["new", "Play Online: a More Races panel below the rooms shows the open rooms in the other games too. Join opens that game right at the room."],
       ["new", "More races: the buttons to the other games now show who is there right now. Green: players in online rooms. Yellow: nobody is in a room, so everybody on that site."]
     ] },
     { "date": "2026-12-30", "items": [
