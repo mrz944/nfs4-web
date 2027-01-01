@@ -184,6 +184,12 @@ static volatile int bgl_top_wait = -1000;   /* highest priority among the waiter
 static volatile int bgl_owner_prio;
 static __thread int bgl_held;
 static __thread uint64_t bgl_since;
+/* the lock came to this thread because it was starving: it keeps it for a whole slice even
+ * when a higher-priority thread waits. Else a busy priority-15 thread (the sound mixer) takes it
+ * back at the starving thread's first call, and the game's main thread, which makes thousands of
+ * calls per frame, gets one call per 50 ms: no new frame for seconds, or ever. */
+static __thread int bgl_guard;
+static int bgl_grant_starved;   /* under bgl_mu: the current grant was a starvation boost */
 static int bgl_prio_default;
 static __thread volatile int *bgl_prio_ptr;  /* this thread's priority (Thread.prio) */
 void bgl_set_prio_ptr(volatile int *p) { bgl_prio_ptr = p; }
@@ -203,20 +209,22 @@ static void bgl_recount(void) {     /* under bgl_mu */
  * rule could all decide "not me" and sleep with the lock free). */
 static int bgl_grant = -1;
 static int bgl_pick(uint64_t now) {
-    int64_t best = INT64_MIN; int bi = -1;
+    int64_t best = INT64_MIN; int bi = -1, bs = 0;
     for (int i = 0; i < BGL_MAXW; i++) {
         if (!bgl_w[i].used || i == bgl_grant) continue;
-        int64_t p = now - bgl_w[i].since > 50000 ? 1000 : bgl_w[i].prio;   /* starved: boost */
+        int starved = now - bgl_w[i].since > 50000;
+        int64_t p = starved ? 1000 : bgl_w[i].prio;   /* starved: boost */
         int64_t key = p * (1ll << 40) - (int64_t)bgl_w[i].seq;
-        if (key > best) { best = key; bi = i; }
+        if (key > best) { best = key; bi = i; bs = starved && bgl_w[i].prio < bgl_top_wait; }
     }
+    bgl_grant_starved = bs;
     return bi;
 }
 void bgl_acquire(void) {
     if (!bgl_enabled() || bgl_held) { bgl_held++; return; }
     int prio = bgl_my_prio();
     pthread_mutex_lock(&bgl_mu);
-    uint64_t w0 = 0;
+    uint64_t w0 = 0; int guard = 0;
     if (!bgl_busy) bgl_busy = 1;                 /* free: nobody can be waiting */
     else {
         int me = 0; while (bgl_w[me].used) if (++me == BGL_MAXW) rt_fatal("single-core lock: too many threads");
@@ -224,12 +232,13 @@ void bgl_acquire(void) {
         bgl_w[me].used = 1; bgl_w[me].prio = prio; bgl_w[me].seq = bgl_seq++; bgl_w[me].since = w0;
         bgl_nw++; bgl_recount();
         while (bgl_grant != me) pthread_cond_wait(&bgl_cv, &bgl_mu);
+        guard = bgl_grant_starved; bgl_grant_starved = 0;
         bgl_grant = -1; bgl_w[me].used = 0; bgl_nw--; bgl_recount();
     }
     bgl_grants++; bgl_owner_prio = prio;
     pthread_mutex_unlock(&bgl_mu);
     if (w0) stall_add("(lock wait)", bgl_now_us() - w0);
-    bgl_held = 1; bgl_since = bgl_now_us(); bgl_owner = (long)(uintptr_t)pthread_self(); bgl_owner_call = tls_last;
+    bgl_held = 1; bgl_guard = guard; bgl_since = bgl_now_us(); bgl_owner = (long)(uintptr_t)pthread_self(); bgl_owner_call = tls_last;
 }
 void bgl_release(void) {
     if (!bgl_enabled() || bgl_held > 1) { bgl_held--; return; }
@@ -248,9 +257,10 @@ int bgl_drop(void) {
     return d;
 }
 void bgl_restore(int d) { if (d > 0) { bgl_acquire(); bgl_held = d; } }
-/* hand over if a higher-priority thread waits, or after a 4 ms slice if anyone does */
+/* hand over if a higher-priority thread waits (not during a starving thread's slice), or after
+ * a 4 ms slice if anyone does */
 static inline int bgl_should_yield(void) {
-    if (bgl_top_wait > bgl_owner_prio) return 1;
+    if (bgl_top_wait > bgl_owner_prio && !bgl_guard) return 1;
     return bgl_now_us() - bgl_since >= 4000;
 }
 void bgl_preempt(void) {             /* called from lifted loops while contended */
